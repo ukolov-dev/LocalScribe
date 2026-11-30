@@ -152,13 +152,11 @@ Please report security issues according to [SECURITY.md](SECURITY.md).
 
 - [Roadmap](ROADMAP.md)
 - [Changelog](CHANGELOG.md)
-- [Product specification](doc/LocalScribe.md)
 - [Diarization plan](doc/diarization-plan.md)
 - [Licensing notes](doc/licensing.md)
 - [Smoke-test guide](doc/smoke-test.md)
 - [Release checklist](doc/release-checklist.md)
 - [macOS signing and notarization](doc/macos-signing-notarization.md)
-- [Launch kit](doc/launch-kit.md)
 
 ## Contributing
 
