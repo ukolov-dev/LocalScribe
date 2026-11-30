@@ -54,46 +54,66 @@ struct ContentView: View {
                 Text("Спикеры определяются всегда").font(.callout)
                 Spacer()
             }
-            DisclosureGroup("Настройки", isExpanded: $settingsOpen) {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 12) {
-                        HStack {
-                            Picker("Модель", selection: $store.modelID) {
-                                Text("Выберите модель").tag("")
-                                ForEach(store.models.filter(\.installed)) { Text($0.name).tag($0.id) }
-                            }.disabled(store.busy)
-                            Button("Модели…") { store.showModels = true }.disabled(store.busy)
-                        }
-                        Picker("Вычисления", selection: $store.engineMode) {
-                            Text("Автоматически").tag("auto")
-                            Text("GPU / Metal").tag("metal")
-                            Text("CPU").tag("cpu")
-                        }
-                        Picker("Язык записи", selection: $store.language) {
-                            Text("Русский + English").tag("multi")
-                            Text("Определять автоматически").tag("auto")
-                            Text("Русский").tag("ru")
-                            Text("English").tag("en")
-                            Text("Многоязычный — быстро").tag("multi-fast")
-                            Text("Deutsch").tag("de")
-                            Text("Français").tag("fr")
-                            Text("Español").tag("es")
-                            Text("Italiano").tag("it")
-                            Text("Português").tag("pt")
-                            Text("中文").tag("zh")
-                            Text("日本語").tag("ja")
-                        }
-                        Picker("Распознавание", selection: $store.preset) {
-                            Text("Сбалансированное").tag("balanced")
-                            Text("Точное").tag("accurate")
-                        }
-                        Toggle("Таймкоды", isOn: $store.timestamps)
-                        TextField("Контекст и термины (необязательно)", text: $store.prompt)
-                        Text("Нейросеть определяет число голосов автоматически. При шуме и одновременной речи возможны ошибки.").font(.caption).foregroundStyle(.secondary)
-                    }.padding(.top, 10).disabled(store.busy)
-                }.frame(height: 190)
+            VStack(spacing: 0) {
+                Button {
+                    settingsOpen.toggle()
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: settingsOpen ? "chevron.down" : "chevron.right")
+                            .font(.caption.weight(.semibold))
+                            .frame(width: 10)
+                            .accessibilityHidden(true)
+                        Text("Настройки")
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(12)
+                    .contentShape(.interaction, Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityValue(settingsOpen ? "Раскрыто" : "Свёрнуто")
+
+                if settingsOpen {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 12) {
+                            HStack {
+                                Picker("Модель", selection: $store.modelID) {
+                                    Text("Выберите модель").tag("")
+                                    ForEach(store.models.filter(\.installed)) { Text($0.name).tag($0.id) }
+                                }.disabled(store.busy)
+                                Button("Модели…") { store.showModels = true }.disabled(store.busy)
+                            }
+                            Picker("Вычисления", selection: $store.engineMode) {
+                                Text("Автоматически").tag("auto")
+                                Text("GPU / Metal").tag("metal")
+                                Text("CPU").tag("cpu")
+                            }
+                            Picker("Язык записи", selection: $store.language) {
+                                Text("Русский + English").tag("multi")
+                                Text("Определять автоматически").tag("auto")
+                                Text("Русский").tag("ru")
+                                Text("English").tag("en")
+                                Text("Многоязычный — быстро").tag("multi-fast")
+                                Text("Deutsch").tag("de")
+                                Text("Français").tag("fr")
+                                Text("Español").tag("es")
+                                Text("Italiano").tag("it")
+                                Text("Português").tag("pt")
+                                Text("中文").tag("zh")
+                                Text("日本語").tag("ja")
+                            }
+                            Picker("Распознавание", selection: $store.preset) {
+                                Text("Сбалансированное").tag("balanced")
+                                Text("Точное").tag("accurate")
+                            }
+                            Toggle("Таймкоды", isOn: $store.timestamps)
+                            TextField("Контекст и термины (необязательно)", text: $store.prompt)
+                            Text("Нейросеть определяет число голосов автоматически. При шуме и одновременной речи возможны ошибки.").font(.caption).foregroundStyle(.secondary)
+                        }.disabled(store.busy)
+                    }
+                    .frame(height: 190)
+                    .padding([.horizontal, .bottom], 12)
+                }
             }
-            .padding(12)
             .fixedSize(horizontal: false, vertical: true)
             .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 10))
             if let error = store.error {
