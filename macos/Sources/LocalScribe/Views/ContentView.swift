@@ -16,6 +16,36 @@ struct ContentView: View {
                 if store.busy && store.recordingStartedAt == nil { ProgressView().controlSize(.small) }
                 Button(action: close) { Image(systemName: "xmark") }.buttonStyle(.plain).help("Скрыть панель")
             }
+            GeometryReader { viewport in
+                ScrollView {
+                    panelContent.frame(minHeight: viewport.size.height)
+                }
+            }
+            VStack(spacing: 8) {
+                if store.canCancelTranscription { ProgressView(value: store.progress, total: 100) }
+                HStack {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(store.status).font(.caption).foregroundStyle(.secondary)
+                        if !store.fileName.isEmpty { Text(store.fileName).font(.caption2).lineLimit(1).truncationMode(.middle).foregroundStyle(.secondary) }
+                    }
+                    Spacer()
+                    if store.canCancelTranscription { Button("Остановить", action: store.cancel) }
+                    Menu {
+                        Button("Выбрать запись…", action: store.chooseFile).disabled(store.busy)
+                        Button("Модели…") { store.showModels = true }.disabled(store.busy)
+                        Divider()
+                        Button("Выйти из LocalScribe") { NSApplication.shared.terminate(nil) }
+                    } label: { Image(systemName: "ellipsis.circle") }.menuStyle(.borderlessButton).fixedSize()
+                }
+            }
+        }
+        .padding(18).frame(width: 460, height: 680)
+        .tint(Color(red: 0.17, green: 0.45, blue: 0.36))
+        .sheet(isPresented: $store.showModels) { ModelsView(store: store) }
+        .onExitCommand(perform: close)
+    }
+    private var panelContent: some View {
+        VStack(spacing: 16) {
             Button(action: store.chooseFile) {
                 VStack(spacing: 10) {
                     Image(systemName: targeted ? "arrow.down.doc.fill" : "arrow.up.doc").font(.system(size: 32, weight: .light))
@@ -73,44 +103,41 @@ struct ContentView: View {
                 .accessibilityValue(settingsOpen ? "Раскрыто" : "Свёрнуто")
 
                 if settingsOpen {
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 12) {
-                            HStack {
-                                Picker("Модель", selection: $store.modelID) {
-                                    Text("Выберите модель").tag("")
-                                    ForEach(store.models.filter(\.installed)) { Text($0.name).tag($0.id) }
-                                }.disabled(store.busy)
-                                Button("Модели…") { store.showModels = true }.disabled(store.busy)
-                            }
-                            Picker("Вычисления", selection: $store.engineMode) {
-                                Text("Автоматически").tag("auto")
-                                Text("GPU / Metal").tag("metal")
-                                Text("CPU").tag("cpu")
-                            }
-                            Picker("Язык записи", selection: $store.language) {
-                                Text("Русский + English").tag("multi")
-                                Text("Определять автоматически").tag("auto")
-                                Text("Русский").tag("ru")
-                                Text("English").tag("en")
-                                Text("Многоязычный — быстро").tag("multi-fast")
-                                Text("Deutsch").tag("de")
-                                Text("Français").tag("fr")
-                                Text("Español").tag("es")
-                                Text("Italiano").tag("it")
-                                Text("Português").tag("pt")
-                                Text("中文").tag("zh")
-                                Text("日本語").tag("ja")
-                            }
-                            Picker("Распознавание", selection: $store.preset) {
-                                Text("Сбалансированное").tag("balanced")
-                                Text("Точное").tag("accurate")
-                            }
-                            Toggle("Таймкоды", isOn: $store.timestamps)
-                            TextField("Контекст и термины (необязательно)", text: $store.prompt)
-                            Text("Нейросеть определяет число голосов автоматически. При шуме и одновременной речи возможны ошибки.").font(.caption).foregroundStyle(.secondary)
-                        }.disabled(store.busy)
-                    }
-                    .frame(height: 190)
+                    VStack(alignment: .leading, spacing: 12) {
+                        HStack {
+                            Picker("Модель", selection: $store.modelID) {
+                                Text("Выберите модель").tag("")
+                                ForEach(store.models.filter(\.installed)) { Text($0.name).tag($0.id) }
+                            }.disabled(store.busy)
+                            Button("Модели…") { store.showModels = true }.disabled(store.busy)
+                        }
+                        Picker("Вычисления", selection: $store.engineMode) {
+                            Text("Автоматически").tag("auto")
+                            Text("GPU / Metal").tag("metal")
+                            Text("CPU").tag("cpu")
+                        }
+                        Picker("Язык записи", selection: $store.language) {
+                            Text("Русский + English").tag("multi")
+                            Text("Определять автоматически").tag("auto")
+                            Text("Русский").tag("ru")
+                            Text("English").tag("en")
+                            Text("Многоязычный — быстро").tag("multi-fast")
+                            Text("Deutsch").tag("de")
+                            Text("Français").tag("fr")
+                            Text("Español").tag("es")
+                            Text("Italiano").tag("it")
+                            Text("Português").tag("pt")
+                            Text("中文").tag("zh")
+                            Text("日本語").tag("ja")
+                        }
+                        Picker("Распознавание", selection: $store.preset) {
+                            Text("Сбалансированное").tag("balanced")
+                            Text("Точное").tag("accurate")
+                        }
+                        Toggle("Таймкоды", isOn: $store.timestamps)
+                        TextField("Контекст и термины (необязательно)", text: $store.prompt)
+                        Text("Нейросеть определяет число голосов автоматически. При шуме и одновременной речи возможны ошибки.").font(.caption).foregroundStyle(.secondary)
+                    }.disabled(store.busy)
                     .padding([.horizontal, .bottom], 12)
                 }
             }
@@ -139,29 +166,10 @@ struct ContentView: View {
                     .frame(minHeight: 100, maxHeight: .infinity).disabled(store.busy)
                     .accessibilityLabel("Текст расшифровки со спикерами")
             }
-            VStack(spacing: 8) {
-                if store.canCancelTranscription { ProgressView(value: store.progress, total: 100) }
-                HStack {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(store.status).font(.caption).foregroundStyle(.secondary)
-                        if !store.fileName.isEmpty { Text(store.fileName).font(.caption2).lineLimit(1).truncationMode(.middle).foregroundStyle(.secondary) }
-                    }
-                    Spacer()
-                    if store.canCancelTranscription { Button("Остановить", action: store.cancel) }
-                    Menu {
-                        Button("Выбрать запись…", action: store.chooseFile).disabled(store.busy)
-                        Button("Модели…") { store.showModels = true }.disabled(store.busy)
-                        Divider()
-                        Button("Выйти из LocalScribe") { NSApplication.shared.terminate(nil) }
-                    } label: { Image(systemName: "ellipsis.circle") }.menuStyle(.borderlessButton).fixedSize()
-                }
-            }
         }
-        .padding(18).frame(width: 460, height: 680)
-        .tint(Color(red: 0.17, green: 0.45, blue: 0.36))
-        .sheet(isPresented: $store.showModels) { ModelsView(store: store) }
-        .onExitCommand(perform: close)
+        .padding(.trailing, 4)
     }
+
     private func dropped(_ providers: [NSItemProvider]) -> Bool {
         guard providers.count == 1, let provider = providers.first else { store.error = "Перетащите одну запись."; return false }
         guard !store.busy else { store.error = "Сначала дождитесь окончания текущей расшифровки."; return false }
