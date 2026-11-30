@@ -20,8 +20,17 @@ struct ModelsView: View {
                             row(id: model.id, name: model.name, detail: "\(model.sizeLabel) · \(model.runtimeLabel)", installed: model.installed)
                         }
                     } else {
-                        ForEach(store.models) { model in
-                            row(id: model.id, name: model.name, detail: "\(model.sizeLabel) · \(model.qualityLabel)", installed: model.installed)
+                        let installed = store.models.filter(\.installed)
+                        let available = store.models.filter(\.availableInCatalog)
+                        if !installed.isEmpty {
+                            Section("Установленные") {
+                                ForEach(installed, content: speechRow)
+                            }
+                        }
+                        if !available.isEmpty {
+                            Section("Доступны для загрузки") {
+                                ForEach(available, content: speechRow)
+                            }
                         }
                     }
                 }
@@ -29,6 +38,10 @@ struct ModelsView: View {
             if let error = store.error { Text(error).foregroundStyle(.red).font(.callout).textSelection(.enabled) }
             if !speakers { Button("Выбрать свою модель .bin…") { store.customModel() }.disabled(store.busy) }
         }.padding(22).frame(width: 540, height: 480)
+    }
+    private func speechRow(_ model: SpeechModel) -> some View {
+        let description = model.catalogDescription ?? model.qualityLabel
+        return row(id: model.id, name: model.name, detail: "\(model.sizeLabel) · \(description)", installed: model.installed)
     }
     private func row(id: String, name: String, detail: String, installed: Bool) -> some View {
         let key = speakers ? "speaker:\(id)" : id

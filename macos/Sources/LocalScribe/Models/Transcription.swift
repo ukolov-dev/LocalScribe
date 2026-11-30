@@ -8,6 +8,17 @@ struct SpeechModel: Decodable, Identifiable {
     let recommended: Bool
     let installed: Bool
     let custom: Bool
+
+    var catalogDescription: String? {
+        switch id {
+        case "large-v3-turbo-q5_0": "Рекомендуем для повседневных записей"
+        case "small-q5_1": "Лёгкая модель для слабых Mac"
+        case "large-v3-q5_0": "Для сложных записей"
+        default: nil
+        }
+    }
+
+    var availableInCatalog: Bool { !installed && catalogDescription != nil }
 }
 struct SpeakerModel: Decodable, Identifiable {
     let id: String
