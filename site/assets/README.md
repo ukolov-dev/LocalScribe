@@ -13,10 +13,6 @@
 
 Deterministic SVG illustration of the native 0.3.0 menu-bar panel. It is labeled as an illustration, not a screenshot. All transcript text is a fictional example; no user recording or transcript is included.
 
-## `localscribe-transcript.png`
-
-Legacy screenshot retained for older references; the 0.3.0 landing page does not use it.
-
 ## `icon.png`
 
 Copy of the packaged LocalScribe application icon used by the standalone site.
