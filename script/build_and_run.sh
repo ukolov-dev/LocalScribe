@@ -41,6 +41,7 @@ import json,plistlib,sys
 from pathlib import Path
 app=Path(sys.argv[1]);version=json.loads(Path('package.json').read_text())['version']
 info={'CFBundleExecutable':'LocalScribe','CFBundleIdentifier':'com.localscribe.menubar','CFBundleName':'LocalScribe','CFBundleDisplayName':'LocalScribe','CFBundlePackageType':'APPL','CFBundleShortVersionString':version,'CFBundleVersion':version,'LSMinimumSystemVersion':'13.0','LSUIElement':True,'NSPrincipalClass':'NSApplication','CFBundleIconFile':'LocalScribe.icns','NSHighResolutionCapable':True}
+info['NSMicrophoneUsageDescription'] = 'LocalScribe записывает ваш голос для локальной расшифровки встреч.'
 with (app/'Contents/Info.plist').open('wb') as file:plistlib.dump(info,file)
 PY
 for EXECUTABLE in ffmpeg localscribe-engine LocalScribe; do codesign --force --sign - "$STAGED_APP/Contents/MacOS/$EXECUTABLE"; done

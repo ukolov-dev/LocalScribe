@@ -200,6 +200,7 @@ pub fn transcribe(
     job_id: String,
     options: TranscribeOptions,
     cancel_flag: Arc<AtomicBool>,
+    is_microphone: bool,
 ) -> AppResult<TranscriptionResult> {
     let total_start = Instant::now();
     let mut benchmark_phases = Vec::new();
@@ -216,17 +217,25 @@ pub fn transcribe(
         "audio-preparation",
         audio_start.elapsed(),
     );
-    emit_progress(&app, &job_id, "assigning-speakers", 8.0)?;
-    let speakers_start = Instant::now();
-    let model_dir = crate::speaker_models::speaker_models_dir(&app)?
-        .join(crate::speaker_models::NEURAL_SPEAKER_MODEL_ID);
-    let speaker_turns =
-        crate::diarization::detect_speakers(&prepared_audio.wav_path, &model_dir, &cancel_flag)?;
-    push_benchmark_phase(
-        &mut benchmark_phases,
-        "speaker-diarization",
-        speakers_start.elapsed(),
-    );
+    let speaker_turns = if is_microphone {
+        Vec::new()
+    } else {
+        emit_progress(&app, &job_id, "assigning-speakers", 8.0)?;
+        let speakers_start = Instant::now();
+        let model_dir = crate::speaker_models::speaker_models_dir(&app)?
+            .join(crate::speaker_models::NEURAL_SPEAKER_MODEL_ID);
+        let turns = crate::diarization::detect_speakers(
+            &prepared_audio.wav_path,
+            &model_dir,
+            &cancel_flag,
+        )?;
+        push_benchmark_phase(
+            &mut benchmark_phases,
+            "speaker-diarization",
+            speakers_start.elapsed(),
+        );
+        turns
+    };
     emit_progress(&app, &job_id, "loading-model", 15.0)?;
 
     let prefer_gpu = should_use_gpu(&model_path, &options);

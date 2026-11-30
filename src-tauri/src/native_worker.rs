@@ -52,10 +52,18 @@ async fn dispatch(app: AppHandle, request: &Request) -> AppResult<Value> {
             app,
             argument(a, "path")?,
         )?)?,
-        "transcribe_file" => {
+        "transcribe_file" | "transcribe_meeting_microphone" => {
             let mut options: crate::types::TranscribeOptions = argument(a, "options")?;
             options.speaker_mode = Some("auto".into());
-            serde_json::to_value(crate::transcribe_file(app.clone(), app.state(), options).await?)?
+            serde_json::to_value(
+                crate::transcribe_input(
+                    app.clone(),
+                    app.state(),
+                    options,
+                    request.command == "transcribe_meeting_microphone",
+                )
+                .await?,
+            )?
         }
         "cancel_transcription" => serde_json::to_value(crate::cancel_transcription(
             app.state(),

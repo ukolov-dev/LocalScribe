@@ -3,6 +3,60 @@ import UniformTypeIdentifiers
 @testable import LocalScribe
 
 final class RecordingTests: XCTestCase {
+    @MainActor func testMeetingContinuesAfterEmptyTrackButReportsOtherFailures() async throws {
+        let empty = try await Transcript.meetingTrack {
+            throw NativeError("No text", code: "EMPTY_TRANSCRIPT")
+        }
+        let speech = Segment(index: 0, startMs: 10, endMs: 100, text: "Привет", speaker: nil)
+        let microphone = try await Transcript.meetingTrack {
+            Transcript(jobId: "mic", text: speech.text, segments: [speech], benchmark: nil)
+        }
+        XCTAssertEqual(Transcript.meeting(empty + microphone.map {
+            $0.meetingSegment(offset: 0, microphone: true)
+        }).text, "Я: Привет")
+
+        do {
+            _ = try await Transcript.meetingTrack { throw NativeError("Cancelled", code: "CANCELLED") }
+            XCTFail("Cancellation must stop the meeting transcription")
+        } catch let error as NativeError {
+            XCTAssertEqual(error.code, "CANCELLED")
+        }
+    }
+
+    func testSpeechCatalogOffersFourDownloadsAndKeepsInstalledModels() {
+        let candidates = [
+            "large-v3-turbo-q5_0", "large-v3-turbo-q8_0", "small-q5_1", "base-q5_1",
+            "tiny-q5_1", "medium-q5_0", "large-v3-q5_0", "distil-large-v3.5", "large-v3-turbo", "large-v3"
+        ].map { SpeechModel(id: $0, name: $0, sizeLabel: "", qualityLabel: "",
+                            recommended: false, installed: false, custom: false) }
+        let installed = [
+            SpeechModel(id: "large-v3-turbo", name: "Turbo Full", sizeLabel: "", qualityLabel: "",
+                        recommended: false, installed: true, custom: false),
+            SpeechModel(id: "custom", name: "Custom", sizeLabel: "", qualityLabel: "",
+                        recommended: false, installed: true, custom: true)
+        ]
+        XCTAssertEqual(candidates.filter(\.availableInCatalog).map(\.id),
+                       ["large-v3-turbo-q5_0", "small-q5_1", "large-v3-q5_0", "large-v3-turbo"])
+        let models = candidates.filter { $0.id != "large-v3-turbo" } + installed
+        XCTAssertEqual(models.filter(\.availableInCatalog).map(\.id),
+                       ["large-v3-turbo-q5_0", "small-q5_1", "large-v3-q5_0"])
+        XCTAssertEqual(models.filter(\.installed).map(\.id), ["large-v3-turbo", "custom"])
+    }
+
+    func testMeetingPreservesOverlappingSpeakersAndAlignsTrackStarts() {
+        let microphone = Segment(index: 0, startMs: 200, endMs: 1_000, text: "Привет", speaker: "Speaker 8")
+        let system = Segment(index: 0, startMs: 450, endMs: 1_500, text: "Hello", speaker: "Speaker 1")
+        let result = Transcript.meeting([
+            system.meetingSegment(offset: 0, microphone: false),
+            microphone.meetingSegment(offset: 100, microphone: true)
+        ])
+
+        XCTAssertEqual(result.text, "Я: Привет\nSpeaker 1: Hello")
+        XCTAssertEqual(result.segments.map(\.index), [0, 1])
+        XCTAssertEqual(result.segments.map(\.startMs), [300, 450])
+        XCTAssertEqual(result.segments.map(\.endMs), [1_100, 1_500])
+    }
+
     func testRejectsMultipleFilesAndNonAudioWithoutReadingThem() throws {
         let a = URL(fileURLWithPath: "/tmp/a.wav")
         XCTAssertThrowsError(try RecordingInput.validate([a, a]))
@@ -30,7 +84,7 @@ final class RecordingTests: XCTestCase {
         XCTAssertNotNil(UTType(filenameExtension: "mkv"))
     }
     func testEveryNativeRequestIncludesSpeakers() {
-        let options = TranscriptionOptions(jobId: "job", filePath: "/tmp/a.wav", modelId: "large-v3-turbo", language: "multi", decodingPreset: "balanced", initialPrompt: nil, timestamps: true, threads: nil)
+        let options = TranscriptionOptions(jobId: "job", filePath: "/tmp/a.wav", modelId: "large-v3-turbo", language: "multi", decodingPreset: "balanced", initialPrompt: nil, timestamps: true)
         XCTAssertEqual(options.json["speakerMode"] as? String, "auto")
         XCTAssertNil(options.json["threads"])
     }

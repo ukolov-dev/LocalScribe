@@ -8,6 +8,18 @@ struct SpeechModel: Decodable, Identifiable {
     let recommended: Bool
     let installed: Bool
     let custom: Bool
+
+    var catalogDescription: String? {
+        switch id {
+        case "large-v3-turbo-q5_0": "Рекомендуем для повседневных записей"
+        case "small-q5_1": "Лёгкая модель для слабых Mac"
+        case "large-v3-q5_0": "Для сложных записей"
+        case "large-v3-turbo": "Полная версия Turbo без квантования"
+        default: nil
+        }
+    }
+
+    var availableInCatalog: Bool { !installed && catalogDescription != nil }
 }
 struct SpeakerModel: Decodable, Identifiable {
     let id: String
@@ -24,6 +36,10 @@ struct Segment: Codable {
     let endMs: UInt64
     let text: String
     let speaker: String?
+    func meetingSegment(offset: UInt64, microphone: Bool) -> Segment {
+        Segment(index: index, startMs: startMs + offset, endMs: endMs + offset, text: text,
+                speaker: microphone ? "Я" : speaker)
+    }
     var displayText: String { speaker.map { "\($0): \(text)" } ?? text }
 }
 struct Transcript: Codable {
@@ -31,6 +47,20 @@ struct Transcript: Codable {
     let text: String
     let segments: [Segment]
     let benchmark: Benchmark?
+    @MainActor static func meetingTrack(_ transcribe: () async throws -> Transcript) async throws -> [Segment] {
+        do {
+            return try await transcribe().segments
+        } catch let error as NativeError where error.code == "EMPTY_TRANSCRIPT" {
+            return []
+        }
+    }
+    static func meeting(_ segments: [Segment]) -> Transcript {
+        let ordered = segments.sorted { $0.startMs < $1.startMs }.enumerated().map { index, segment in
+            Segment(index: index, startMs: segment.startMs, endMs: segment.endMs, text: segment.text, speaker: segment.speaker)
+        }
+        return Transcript(jobId: UUID().uuidString, text: ordered.map(\.displayText).joined(separator: "\n"),
+                          segments: ordered, benchmark: nil)
+    }
     struct Benchmark: Codable { let totalMs: UInt64; let audioDurationMs: UInt64; let phases: [Phase] }
     struct Phase: Codable { let phase: String; let durationMs: UInt64 }
 }
@@ -49,7 +79,6 @@ struct TranscriptionOptions: Encodable {
     let decodingPreset: String
     let initialPrompt: String?
     let timestamps: Bool
-    let threads: Int?
     // Speaker identification is part of every transcription, including imports.
     let speakerMode = "auto"
     var engine: String = "auto"
@@ -68,7 +97,11 @@ enum RecordingInput {
 }
 struct NativeError: LocalizedError {
     let message: String
-    init(_ message: String) { self.message = message }
+    let code: String?
+    init(_ message: String, code: String? = nil) {
+        self.message = message
+        self.code = code
+    }
     var errorDescription: String? { message }
 }
 
