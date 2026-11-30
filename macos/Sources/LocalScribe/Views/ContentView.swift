@@ -13,13 +13,13 @@ struct ContentView: View {
                 Image(systemName: "waveform").foregroundStyle(Color.accentColor).font(.title2)
                 Text("LocalScribe").font(.headline)
                 Spacer()
-                if store.busy { ProgressView().controlSize(.small) }
+                if store.busy && store.recordingStartedAt == nil { ProgressView().controlSize(.small) }
                 Button(action: close) { Image(systemName: "xmark") }.buttonStyle(.plain).help("Скрыть панель")
             }
             Button(action: store.chooseFile) {
                 VStack(spacing: 10) {
                     Image(systemName: targeted ? "arrow.down.doc.fill" : "arrow.up.doc").font(.system(size: 32, weight: .light))
-                    Text(store.busy ? "Обрабатывается запись…" : "Перетащите запись").font(.title3.weight(.semibold))
+                    Text(store.recordingStartedAt != nil ? "Идёт запись встречи" : (store.busy ? "Обрабатывается запись…" : "Перетащите запись")).font(.title3.weight(.semibold))
                     Text("Расшифровка начнётся автоматически").font(.callout)
                     Text("AAC · MP3 · WAV · M4A · MP4 · MOV · WebM · MKV").font(.caption).foregroundStyle(.secondary)
                 }
@@ -29,7 +29,26 @@ struct ContentView: View {
                 .contentShape(RoundedRectangle(cornerRadius: 14))
             }
             .buttonStyle(.plain)
+            .disabled(store.busy)
             .onDrop(of: [UTType.fileURL.identifier], isTargeted: $targeted, perform: dropped)
+            if #available(macOS 15.0, *) {
+                HStack {
+                    if let start = store.recordingStartedAt {
+                        Label {
+                            Text(start, style: .timer).monospacedDigit()
+                        } icon: {
+                            Circle().fill(.red).frame(width: 8, height: 8)
+                        }.accessibilityLabel("Длительность записи")
+                        Spacer()
+                        Button("Остановить запись", action: store.stopMeeting)
+                    } else {
+                        Button(action: store.startMeeting) {
+                            Label("Записать встречу", systemImage: "record.circle")
+                        }.disabled(!store.canRecord)
+                        Spacer()
+                    }
+                }
+            }
             HStack(spacing: 6) {
                 Image(systemName: "person.2.fill").foregroundStyle(Color.accentColor)
                 Text("Спикеры определяются всегда").font(.callout)
@@ -43,7 +62,7 @@ struct ContentView: View {
                                 Text("Выберите модель").tag("")
                                 ForEach(store.models.filter(\.installed)) { Text($0.name).tag($0.id) }
                             }.disabled(store.busy)
-                            Button("Модели…") { store.showModels = true }
+                            Button("Модели…") { store.showModels = true }.disabled(store.busy)
                         }
                         Picker("Вычисления", selection: $store.engineMode) {
                             Text("Автоматически").tag("auto")
@@ -99,17 +118,17 @@ struct ContentView: View {
                     .accessibilityLabel("Текст расшифровки со спикерами")
             }
             VStack(spacing: 8) {
-                if store.busy { ProgressView(value: store.progress, total: 100) }
+                if store.canCancelTranscription { ProgressView(value: store.progress, total: 100) }
                 HStack {
                     VStack(alignment: .leading, spacing: 3) {
                         Text(store.status).font(.caption).foregroundStyle(.secondary)
                         if !store.fileName.isEmpty { Text(store.fileName).font(.caption2).lineLimit(1).truncationMode(.middle).foregroundStyle(.secondary) }
                     }
                     Spacer()
-                    if store.busy { Button("Остановить", action: store.cancel) }
+                    if store.canCancelTranscription { Button("Остановить", action: store.cancel) }
                     Menu {
                         Button("Выбрать запись…", action: store.chooseFile).disabled(store.busy)
-                        Button("Модели…") { store.showModels = true }
+                        Button("Модели…") { store.showModels = true }.disabled(store.busy)
                         Divider()
                         Button("Выйти из LocalScribe") { NSApplication.shared.terminate(nil) }
                     } label: { Image(systemName: "ellipsis.circle") }.menuStyle(.borderlessButton).fixedSize()

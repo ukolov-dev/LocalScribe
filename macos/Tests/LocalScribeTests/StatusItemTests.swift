@@ -27,6 +27,16 @@ final class StatusItemTests: XCTestCase {
         XCTAssertNotNil(button.image)
         XCTAssertEqual(button.accessibilityLabel(), "LocalScribe")
 
+        let indicator = try XCTUnwrap(button.subviews.last)
+        XCTAssertTrue(indicator.isHidden)
+        delegate.updateRecordingIndicator(isRecording: true)
+        XCTAssertFalse(indicator.isHidden)
+        XCTAssertEqual(indicator.layer?.backgroundColor, NSColor.systemRed.cgColor)
+        XCTAssertEqual(button.accessibilityLabel(), "LocalScribe — идёт запись")
+        delegate.updateRecordingIndicator(isRecording: false)
+        XCTAssertTrue(indicator.isHidden)
+        XCTAssertEqual(button.accessibilityLabel(), "LocalScribe")
+
         delegate.ensureStatusItem()
         XCTAssertTrue(delegate.statusItem === item, "Repeated setup must reuse the existing status item")
         item.isVisible = false

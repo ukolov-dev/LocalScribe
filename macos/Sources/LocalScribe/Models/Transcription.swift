@@ -24,6 +24,10 @@ struct Segment: Codable {
     let endMs: UInt64
     let text: String
     let speaker: String?
+    func meetingSegment(offset: UInt64, microphone: Bool) -> Segment {
+        Segment(index: index, startMs: startMs + offset, endMs: endMs + offset, text: text,
+                speaker: microphone ? "Я" : speaker)
+    }
     var displayText: String { speaker.map { "\($0): \(text)" } ?? text }
 }
 struct Transcript: Codable {
@@ -31,6 +35,13 @@ struct Transcript: Codable {
     let text: String
     let segments: [Segment]
     let benchmark: Benchmark?
+    static func meeting(_ segments: [Segment]) -> Transcript {
+        let ordered = segments.sorted { $0.startMs < $1.startMs }.enumerated().map { index, segment in
+            Segment(index: index, startMs: segment.startMs, endMs: segment.endMs, text: segment.text, speaker: segment.speaker)
+        }
+        return Transcript(jobId: UUID().uuidString, text: ordered.map(\.displayText).joined(separator: "\n"),
+                          segments: ordered, benchmark: nil)
+    }
     struct Benchmark: Codable { let totalMs: UInt64; let audioDurationMs: UInt64; let phases: [Phase] }
     struct Phase: Codable { let phase: String; let durationMs: UInt64 }
 }

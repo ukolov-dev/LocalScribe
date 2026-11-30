@@ -80,7 +80,16 @@ fn select_custom_speaker_model(app: AppHandle, path: String) -> AppResult<Speake
 async fn transcribe_file(
     app: AppHandle,
     state: State<'_, AppState>,
+    options: TranscribeOptions,
+) -> AppResult<TranscriptionResult> {
+    transcribe_input(app, state, options, false).await
+}
+
+async fn transcribe_input(
+    app: AppHandle,
+    state: State<'_, AppState>,
     mut options: TranscribeOptions,
+    is_microphone: bool,
 ) -> AppResult<TranscriptionResult> {
     let job_id = options
         .job_id
@@ -101,28 +110,36 @@ async fn transcribe_file(
     let app_for_task = app.clone();
     let job_id_for_task = job_id.clone();
     let result = async {
-        let download = downloader::download_speaker_model(
-            app.clone(),
-            speaker_models::NEURAL_SPEAKER_MODEL_ID.into(),
-        );
-        app.emit(
-            "transcription-progress",
-            types::TranscriptionProgress {
-                job_id: job_id.clone(),
-                phase: "downloading-speaker-models".into(),
-                progress: 0.0,
-            },
-        )?;
-        tokio::select! {
-            model = download => { model?; },
-            _ = async {
-                while !cancel_flag.load(Ordering::Relaxed) {
-                    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-                }
-            } => return Err(AppError::Cancelled),
+        if !is_microphone {
+            let download = downloader::download_speaker_model(
+                app.clone(),
+                speaker_models::NEURAL_SPEAKER_MODEL_ID.into(),
+            );
+            app.emit(
+                "transcription-progress",
+                types::TranscriptionProgress {
+                    job_id: job_id.clone(),
+                    phase: "downloading-speaker-models".into(),
+                    progress: 0.0,
+                },
+            )?;
+            tokio::select! {
+                model = download => { model?; },
+                _ = async {
+                    while !cancel_flag.load(Ordering::Relaxed) {
+                        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+                    }
+                } => return Err(AppError::Cancelled),
+            }
         }
         tauri::async_runtime::spawn_blocking(move || {
-            transcription::transcribe(app_for_task, job_id_for_task, options, cancel_flag)
+            transcription::transcribe(
+                app_for_task,
+                job_id_for_task,
+                options,
+                cancel_flag,
+                is_microphone,
+            )
         })
         .await
         .map_err(|error| AppError::Unexpected(error.to_string()))

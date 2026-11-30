@@ -3,6 +3,20 @@ import UniformTypeIdentifiers
 @testable import LocalScribe
 
 final class RecordingTests: XCTestCase {
+    func testMeetingPreservesOverlappingSpeakersAndAlignsTrackStarts() {
+        let microphone = Segment(index: 0, startMs: 200, endMs: 1_000, text: "Привет", speaker: "Speaker 8")
+        let system = Segment(index: 0, startMs: 450, endMs: 1_500, text: "Hello", speaker: "Speaker 1")
+        let result = Transcript.meeting([
+            system.meetingSegment(offset: 0, microphone: false),
+            microphone.meetingSegment(offset: 100, microphone: true)
+        ])
+
+        XCTAssertEqual(result.text, "Я: Привет\nSpeaker 1: Hello")
+        XCTAssertEqual(result.segments.map(\.index), [0, 1])
+        XCTAssertEqual(result.segments.map(\.startMs), [300, 450])
+        XCTAssertEqual(result.segments.map(\.endMs), [1_100, 1_500])
+    }
+
     func testRejectsMultipleFilesAndNonAudioWithoutReadingThem() throws {
         let a = URL(fileURLWithPath: "/tmp/a.wav")
         XCTAssertThrowsError(try RecordingInput.validate([a, a]))

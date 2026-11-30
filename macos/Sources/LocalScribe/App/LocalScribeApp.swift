@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import OSLog
 import SwiftUI
 
@@ -23,6 +24,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let store = TranscriptionStore()
     private let panel = TrayPanel(contentRect: NSRect(x: 0, y: 0, width: 460, height: 680), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
     private(set) var statusItem: NSStatusItem!
+    private let recordingDot = NSView()
+    private var recordingObservation: AnyCancellable?
     private var outsideMonitor: Any?
     private let menuBarLogger = Logger(subsystem: "com.localscribe.menubar", category: "MenuBar")
 
@@ -37,6 +40,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         panel.contentView = NSHostingView(rootView: content)
         panel.setContentSize(NSSize(width: 460, height: 680))
         ensureStatusItem()
+        recordingObservation = store.$recordingStartedAt.sink { [weak self] in
+            self?.updateRecordingIndicator(isRecording: $0 != nil)
+        }
         // Mouse-down in Finder starts a drag. Dismiss only when an outside click finishes.
         outsideMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseUp, .rightMouseUp]) { [weak self] _ in
             Task { @MainActor in
@@ -57,9 +63,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 button.setAccessibilityLabel("LocalScribe")
                 button.target = self; button.action = #selector(trayClicked)
                 button.sendAction(on: [.leftMouseUp, .rightMouseUp])
+                recordingDot.frame = NSRect(x: button.bounds.maxX - 9, y: button.bounds.maxY - 9, width: 7, height: 7)
+                recordingDot.autoresizingMask = [.minXMargin, .minYMargin]
+                recordingDot.wantsLayer = true
+                recordingDot.layer?.backgroundColor = NSColor.systemRed.cgColor
+                recordingDot.layer?.cornerRadius = 3.5
+                button.addSubview(recordingDot)
+                updateRecordingIndicator(isRecording: store.recordingStartedAt != nil)
             }
         }
         statusItem.isVisible = true
+    }
+    func updateRecordingIndicator(isRecording: Bool) {
+        recordingDot.isHidden = !isRecording
+        let label = isRecording ? "LocalScribe — идёт запись" : "LocalScribe"
+        statusItem?.button?.setAccessibilityLabel(label)
+        statusItem?.button?.toolTip = isRecording ? label : "LocalScribe — открыть расшифровку"
     }
     private func logStatusItem(_ event: String) {
         guard let item = statusItem else { return }
@@ -120,9 +139,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard store.busy else { return .terminateNow }
-        let alert = NSAlert(); alert.messageText = "Остановить расшифровку и выйти?"
-        alert.informativeText = "Текущая расшифровка ещё не завершена."
-        alert.addButton(withTitle: "Продолжить расшифровку"); alert.addButton(withTitle: "Остановить и выйти")
+        let alert = NSAlert()
+        if store.recordingStartedAt != nil {
+            alert.messageText = "Прервать запись и выйти?"
+            alert.informativeText = "Чтобы сохранить встречу, остановите запись в панели LocalScribe."
+        } else {
+            alert.messageText = "Прервать текущую операцию и выйти?"
+        }
+        alert.addButton(withTitle: "Остаться в LocalScribe")
+        alert.addButton(withTitle: "Прервать и выйти")
         return alert.runModal() == .alertSecondButtonReturn ? .terminateNow : .terminateCancel
     }
     func applicationWillTerminate(_ notification: Notification) {
