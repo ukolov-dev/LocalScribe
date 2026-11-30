@@ -3,6 +3,26 @@ import UniformTypeIdentifiers
 @testable import LocalScribe
 
 final class RecordingTests: XCTestCase {
+    @MainActor func testMeetingContinuesAfterEmptyTrackButReportsOtherFailures() async throws {
+        let empty = try await Transcript.meetingTrack {
+            throw NativeError("No text", code: "EMPTY_TRANSCRIPT")
+        }
+        let speech = Segment(index: 0, startMs: 10, endMs: 100, text: "Привет", speaker: nil)
+        let microphone = try await Transcript.meetingTrack {
+            Transcript(jobId: "mic", text: speech.text, segments: [speech], benchmark: nil)
+        }
+        XCTAssertEqual(Transcript.meeting(empty + microphone.map {
+            $0.meetingSegment(offset: 0, microphone: true)
+        }).text, "Я: Привет")
+
+        do {
+            _ = try await Transcript.meetingTrack { throw NativeError("Cancelled", code: "CANCELLED") }
+            XCTFail("Cancellation must stop the meeting transcription")
+        } catch let error as NativeError {
+            XCTAssertEqual(error.code, "CANCELLED")
+        }
+    }
+
     func testMeetingPreservesOverlappingSpeakersAndAlignsTrackStarts() {
         let microphone = Segment(index: 0, startMs: 200, endMs: 1_000, text: "Привет", speaker: "Speaker 8")
         let system = Segment(index: 0, startMs: 450, endMs: 1_500, text: "Hello", speaker: "Speaker 1")

@@ -61,7 +61,7 @@ final class EngineClient {
         guard let message = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
         if let event = message["event"] as? String, let payload = message["payload"] as? [String: Any] { onEvent?(event, payload); return }
         guard let id = message["id"] as? String, let continuation = pending.removeValue(forKey: id) else { return }
-        if let error = message["error"] as? [String: Any] { continuation.resume(throwing: NativeError(error["message"] as? String ?? "Ошибка движка.")) }
+        if let error = message["error"] as? [String: Any] { continuation.resume(throwing: NativeError(error["message"] as? String ?? "Ошибка движка.", code: error["code"] as? String)) }
         else {
             do { continuation.resume(returning: try JSONSerialization.data(withJSONObject: message["result"] ?? NSNull(), options: [.fragmentsAllowed])) }
             catch { continuation.resume(throwing: error) }

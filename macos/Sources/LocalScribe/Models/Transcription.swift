@@ -35,6 +35,13 @@ struct Transcript: Codable {
     let text: String
     let segments: [Segment]
     let benchmark: Benchmark?
+    @MainActor static func meetingTrack(_ transcribe: () async throws -> Transcript) async throws -> [Segment] {
+        do {
+            return try await transcribe().segments
+        } catch let error as NativeError where error.code == "EMPTY_TRANSCRIPT" {
+            return []
+        }
+    }
     static func meeting(_ segments: [Segment]) -> Transcript {
         let ordered = segments.sorted { $0.startMs < $1.startMs }.enumerated().map { index, segment in
             Segment(index: index, startMs: segment.startMs, endMs: segment.endMs, text: segment.text, speaker: segment.speaker)
@@ -79,7 +86,11 @@ enum RecordingInput {
 }
 struct NativeError: LocalizedError {
     let message: String
-    init(_ message: String) { self.message = message }
+    let code: String?
+    init(_ message: String, code: String? = nil) {
+        self.message = message
+        self.code = code
+    }
     var errorDescription: String? { message }
 }
 

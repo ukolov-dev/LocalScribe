@@ -25,7 +25,7 @@ final class TranscriptionStore: ObservableObject {
     @Published var showModels = false
     @Published var isPresentingDialog = false
     @Published private(set) var recordingStartedAt: Date?
-    var canRecord: Bool { ready && !busy && !checkingImport && pendingURL == nil }
+    var canRecord: Bool { ready && !busy && pendingURL == nil }
     var canCancelTranscription: Bool { currentJob != nil }
     private var meetingRecorder: AnyObject?
     private var meetingTrackIndex: Int?
@@ -36,7 +36,8 @@ final class TranscriptionStore: ObservableObject {
     @Published private var currentJob: String?
     private var transcript: Transcript?
     private var pendingURL: URL?
-    @Published private var checkingImport = false
+    private var checkingImport = false
+    private var pendingMeetingStart = false
     private var polling: Task<Void, Never>?
     private var draftSave: Task<Void, Never>?
 
@@ -104,6 +105,10 @@ final class TranscriptionStore: ObservableObject {
     @available(macOS 15.0, *)
     func startMeeting() {
         guard canRecord else { return }
+        if checkingImport {
+            pendingMeetingStart = true
+            return
+        }
         guard selectedModel != nil else {
             showModels = true
             status = "Загрузите модель для расшифровки встреч."
@@ -169,10 +174,12 @@ final class TranscriptionStore: ObservableObject {
                     currentJob = job
                     let options = makeOptions(job: job, url: track.url, model: selectedModel, imported: nil)
                     let command = track.microphone ? "transcribe_meeting_microphone" : "transcribe_file"
-                    let result: Transcript = try await engine.call(command, ["options": options.json])
+                    let trackSegments = try await Transcript.meetingTrack {
+                        try await engine.call(command, ["options": options.json])
+                    }
                     if meetingCancelled { throw NativeError("Расшифровка отменена.") }
                     let offset = UInt64(CMTimeConvertScale(track.start - origin, timescale: 1000, method: .default).value)
-                    segments += result.segments.map { $0.meetingSegment(offset: offset, microphone: track.microphone) }
+                    segments += trackSegments.map { $0.meetingSegment(offset: offset, microphone: track.microphone) }
                 }
                 let result = Transcript.meeting(segments)
                 let audioLocation = "\nАудио: \(recorder.directory.path)"
@@ -194,7 +201,7 @@ final class TranscriptionStore: ObservableObject {
                 } else if saved {
                     try? FileManager.default.removeItem(at: recorder.directory)
                 } else {
-                    self.error = (self.error ?? "") + audioLocation
+                    self.error = (self.error ?? "Речь не распознана ни на одной дорожке.") + audioLocation
                 }
             } catch {
                 status = "Расшифровка остановлена"
@@ -241,7 +248,14 @@ final class TranscriptionStore: ObservableObject {
     private func checkImports() async {
         guard ready, !busy, pendingURL == nil, !checkingImport, selectedModel != nil else { return }
         checkingImport = true
-        defer { checkingImport = false; resumePending() }
+        defer {
+            checkingImport = false
+            resumePending()
+            if #available(macOS 15.0, *), pendingMeetingStart {
+                pendingMeetingStart = false
+                startMeeting()
+            }
+        }
         do {
             let request: ImportRequest? = try await engine.call("claim_integration_request")
             if let request { await transcribe(URL(fileURLWithPath: request.mediaPath), imported: request) }
