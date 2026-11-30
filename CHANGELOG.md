@@ -2,6 +2,23 @@
 
 All notable changes to LocalScribe are documented here.
 
+## [0.3.2] - 2026-11-30
+
+### Added
+
+- Meeting recording on macOS 15 or later captures the microphone and Mac audio as separate tracks. Microphone speech is labeled «Я» and voices in system audio are separated locally.
+- The menu-bar icon shows a red recording indicator. The panel shows a timer and a stop button.
+
+### Changed
+
+- The speech model catalog offers Turbo Q5, Small Q5, Large v3 Q5, and Turbo Full. Previously installed models and custom files remain available.
+- The entire Settings row toggles the section. The center of the panel scrolls while the footer stays visible. The engine chooses its thread count automatically.
+
+### Fixed
+
+- A track without recognized speech no longer stops transcription of the other track.
+- The record button stays enabled while the import queue is polled, and the recording indicator stays inside the menu-bar icon.
+
 ## [0.3.1] - 2026-11-03
 
 ### Added
@@ -89,4 +106,5 @@ All notable changes to LocalScribe are documented here.
 
 [0.3.0]: https://github.com/ukolov-dev/LocalScribe/compare/v0.1.2...v0.3.0
 
+[0.3.2]: https://github.com/ukolov-dev/LocalScribe/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/ukolov-dev/LocalScribe/compare/v0.3.0...v0.3.1
