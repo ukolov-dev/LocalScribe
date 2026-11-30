@@ -64,7 +64,7 @@ final class RecordingTests: XCTestCase {
         XCTAssertNotNil(UTType(filenameExtension: "mkv"))
     }
     func testEveryNativeRequestIncludesSpeakers() {
-        let options = TranscriptionOptions(jobId: "job", filePath: "/tmp/a.wav", modelId: "large-v3-turbo", language: "multi", decodingPreset: "balanced", initialPrompt: nil, timestamps: true, threads: nil)
+        let options = TranscriptionOptions(jobId: "job", filePath: "/tmp/a.wav", modelId: "large-v3-turbo", language: "multi", decodingPreset: "balanced", initialPrompt: nil, timestamps: true)
         XCTAssertEqual(options.json["speakerMode"] as? String, "auto")
         XCTAssertNil(options.json["threads"])
     }

@@ -67,7 +67,6 @@ struct TranscriptionOptions: Encodable {
     let decodingPreset: String
     let initialPrompt: String?
     let timestamps: Bool
-    let threads: Int?
     // Speaker identification is part of every transcription, including imports.
     let speakerMode = "auto"
     var engine: String = "auto"

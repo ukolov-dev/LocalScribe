@@ -13,7 +13,6 @@ final class TranscriptionStore: ObservableObject {
     @Published var timestamps = UserDefaults.standard.object(forKey: "timestamps") as? Bool ?? true { didSet { UserDefaults.standard.set(timestamps, forKey: "timestamps") } }
     @Published var engineMode = UserDefaults.standard.string(forKey: "engineMode") ?? "auto" { didSet { UserDefaults.standard.set(engineMode, forKey: "engineMode") } }
     @Published var prompt = ""
-    @Published var threads = 0
     @Published var text = "" { didSet { scheduleDraftSave() } }
     @Published var fileName = ""
     @Published var status = "Запуск движка…"
@@ -212,7 +211,7 @@ final class TranscriptionStore: ObservableObject {
     }
 
     private func makeOptions(job: String, url: URL, model: SpeechModel, imported: ImportRequest?) -> TranscriptionOptions {
-        TranscriptionOptions(jobId: job, filePath: url.path, modelId: model.id, language: imported?.options.language ?? language, decodingPreset: imported?.options.decodingPreset ?? preset, initialPrompt: prompt.isEmpty ? nil : prompt, timestamps: imported?.options.timestamps ?? timestamps, threads: threads > 0 ? threads : nil, engine: engineMode)
+        TranscriptionOptions(jobId: job, filePath: url.path, modelId: model.id, language: imported?.options.language ?? language, decodingPreset: imported?.options.decodingPreset ?? preset, initialPrompt: prompt.isEmpty ? nil : prompt, timestamps: imported?.options.timestamps ?? timestamps, engine: engineMode)
     }
 
     func chooseFile() {

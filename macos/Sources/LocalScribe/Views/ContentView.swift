@@ -54,8 +54,8 @@ struct ContentView: View {
                 Text("Спикеры определяются всегда").font(.callout)
                 Spacer()
             }
-            ScrollView {
-                DisclosureGroup("Настройки", isExpanded: $settingsOpen) {
+            DisclosureGroup("Настройки", isExpanded: $settingsOpen) {
+                ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
                         HStack {
                             Picker("Модель", selection: $store.modelID) {
@@ -89,11 +89,13 @@ struct ContentView: View {
                         }
                         Toggle("Таймкоды", isOn: $store.timestamps)
                         TextField("Контекст и термины (необязательно)", text: $store.prompt)
-                        Stepper(store.threads == 0 ? "Потоки: автоматически" : "Потоки: \(store.threads)", value: $store.threads, in: 0...max(1, ProcessInfo.processInfo.processorCount))
                         Text("Нейросеть определяет число голосов автоматически. При шуме и одновременной речи возможны ошибки.").font(.caption).foregroundStyle(.secondary)
                     }.padding(.top, 10).disabled(store.busy)
-                }.padding(12).background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 10))
-            }.frame(maxHeight: settingsOpen ? 245 : 44)
+                }.frame(height: 190)
+            }
+            .padding(12)
+            .fixedSize(horizontal: false, vertical: true)
+            .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 10))
             if let error = store.error {
                 HStack(alignment: .top) {
                     Image(systemName: "exclamationmark.triangle.fill")
