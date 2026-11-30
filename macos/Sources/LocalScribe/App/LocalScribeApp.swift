@@ -63,12 +63,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 button.setAccessibilityLabel("LocalScribe")
                 button.target = self; button.action = #selector(trayClicked)
                 button.sendAction(on: [.leftMouseUp, .rightMouseUp])
-                recordingDot.frame = NSRect(x: button.bounds.maxX - 9, y: button.bounds.maxY - 9, width: 7, height: 7)
-                recordingDot.autoresizingMask = [.minXMargin, .minYMargin]
+                recordingDot.translatesAutoresizingMaskIntoConstraints = false
                 recordingDot.wantsLayer = true
                 recordingDot.layer?.backgroundColor = NSColor.systemRed.cgColor
                 recordingDot.layer?.cornerRadius = 3.5
                 button.addSubview(recordingDot)
+                NSLayoutConstraint.activate([
+                    recordingDot.topAnchor.constraint(equalTo: button.topAnchor, constant: 3),
+                    recordingDot.trailingAnchor.constraint(equalTo: button.trailingAnchor, constant: -3),
+                    recordingDot.widthAnchor.constraint(equalToConstant: 7),
+                    recordingDot.heightAnchor.constraint(equalTo: recordingDot.widthAnchor)
+                ])
                 updateRecordingIndicator(isRecording: store.recordingStartedAt != nil)
             }
         }
