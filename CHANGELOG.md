@@ -2,6 +2,13 @@
 
 All notable changes to LocalScribe are documented here.
 
+## [0.3.4] - 2026-12-01
+
+### Fixed
+
+- Stopping Live keeps the full Russian and English captions in the editor, including the last visible phrase. The prior draft no longer flashes before the current result.
+- Live recordings use their own recognition result for the draft and export. Interrupted sessions preserve the recognized text and source audio.
+
 ## [0.3.3] - 2026-12-01
 
 ### Added
@@ -120,3 +127,4 @@ All notable changes to LocalScribe are documented here.
 [0.3.2]: https://github.com/ukolov-dev/LocalScribe/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/ukolov-dev/LocalScribe/compare/v0.3.0...v0.3.1
 [0.3.3]: https://github.com/ukolov-dev/LocalScribe/compare/v0.3.2...v0.3.3
+[0.3.4]: https://github.com/ukolov-dev/LocalScribe/compare/v0.3.3...v0.3.4

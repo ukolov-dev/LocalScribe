@@ -12,6 +12,34 @@ final class LiveSpeechTests: XCTestCase {
         XCTAssertEqual(captions.text, "Я: Добрый день\nЗвук Mac: Good morning")
     }
 
+    func testMeetingResultRetainsHistoryAndTheLastVisibleWords() {
+        var captions = LiveCaptions()
+        for index in 1...31 {
+            captions.receive(LiveCaption(microphone: true, text: "Реплика \(index)", isFinal: true))
+        }
+        captions.receive(LiveCaption(microphone: false, text: "Last words", isFinal: false))
+
+        let result = captions.text.split(separator: "\n")
+        XCTAssertEqual(result.count, 32)
+        XCTAssertEqual(result.first, "Я: Реплика 1")
+        XCTAssertEqual(result.last, "Звук Mac: Last words")
+    }
+
+    @MainActor func testStoppingLiveReplacesThePreviousDraftWithTheDisplayedText() {
+        let store = TranscriptionStore()
+        store.busy = true
+        store.text = "Предыдущая расшифровка"
+        var captions = LiveCaptions()
+        XCTAssertFalse(store.publishLiveTranscript(captions))
+        XCTAssertEqual(store.text, "Предыдущая расшифровка")
+
+        captions.receive(LiveCaption(microphone: true, text: "Добрый день", isFinal: true))
+        captions.receive(LiveCaption(microphone: false, text: "Good morning", isFinal: false))
+        XCTAssertTrue(store.publishLiveTranscript(captions))
+        XCTAssertEqual(store.text, captions.previewText)
+        XCTAssertEqual(store.text, "Я: Добрый день\nЗвук Mac: Good morning")
+    }
+
     func testCapturePacketResamplesFrom48KHzAndIncludesTrackAndPCM() throws {
         var encoder = LiveAudioEncoder()
         let captured = try captureSample()

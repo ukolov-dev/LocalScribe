@@ -18,11 +18,15 @@ struct LiveCaptions {
         partial[index] = caption.isFinal ? "" : line
         if caption.isFinal, !line.isEmpty {
             lines.append(line)
-            if lines.count > 30 { lines.removeFirst() }
         }
     }
 
-    var text: String { (lines + partial.filter { !$0.isEmpty }).joined(separator: "\n") }
+    var text: String { render(lines[...]) }
+    var previewText: String { render(lines.suffix(30)) }
+
+    private func render(_ history: ArraySlice<String>) -> String {
+        (history + partial.filter { !$0.isEmpty }).joined(separator: "\n")
+    }
 }
 
 // Only the writer queue accesses the stdin handle and audio encoder after launch.
