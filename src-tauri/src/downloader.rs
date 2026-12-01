@@ -93,35 +93,34 @@ pub async fn download_speaker_model(
     static DOWNLOAD: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
     let _download = DOWNLOAD.lock().await;
     let spec = speaker_models::spec_by_id(&model_id)?;
-    let final_paths = spec
-        .files
-        .iter()
-        .map(|file| speaker_models::path_for_file_spec(&app, spec, file).map(|path| (file, path)))
-        .collect::<AppResult<Vec<_>>>()?;
+    let directory = speaker_models::speaker_models_dir(&app)?.join(spec.id);
+    download_pack(&directory, spec.files, |bytes, total| {
+        emit_speaker_progress(&app, spec.id, bytes, total)
+    })
+    .await?;
+    let model = speaker_models::speaker_model_info_for_spec(&app, spec)?;
+    app.emit(
+        "speaker-model-download-completed",
+        SpeakerModelDownloadCompleted {
+            model: model.clone(),
+        },
+    )?;
+    Ok(model)
+}
 
-    if final_paths.iter().all(|(file, path)| {
-        path.exists() && speaker_models::validate_downloaded_speaker_file(path, file).is_ok()
-    }) {
-        let model = speaker_models::speaker_model_info_for_spec(&app, spec)?;
-        app.emit(
-            "speaker-model-download-completed",
-            SpeakerModelDownloadCompleted {
-                model: model.clone(),
-            },
-        )?;
-        return Ok(model);
-    }
-
-    let total_bytes = Some(spec.size_bytes);
+pub(crate) async fn download_pack(
+    directory: &std::path::Path,
+    files: &[speaker_models::SpeakerModelFileSpec],
+    progress: impl Fn(u64, Option<u64>) -> AppResult<()>,
+) -> AppResult<()> {
+    tokio::fs::create_dir_all(directory).await?;
+    let total_bytes = Some(files.iter().map(|file| file.size_bytes).sum());
     let mut completed_bytes = 0_u64;
-    emit_speaker_progress(&app, spec.id, 0, total_bytes)?;
+    progress(0, total_bytes)?;
 
-    for (file, final_path) in final_paths {
-        if let Some(parent) = final_path.parent() {
-            tokio::fs::create_dir_all(parent).await?;
-        }
-
-        let part_path = speaker_models::part_path_for_file_spec(&app, spec, file)?;
+    for file in files {
+        let final_path = directory.join(file.file_name);
+        let part_path = directory.join(format!("{}.part", file.file_name));
         if part_path.exists() {
             tokio::fs::remove_file(&part_path).await?;
         }
@@ -129,7 +128,7 @@ pub async fn download_speaker_model(
             && speaker_models::validate_downloaded_speaker_file(&final_path, file).is_ok()
         {
             completed_bytes = completed_bytes.saturating_add(file.size_bytes);
-            emit_speaker_progress(&app, spec.id, completed_bytes, total_bytes)?;
+            progress(completed_bytes, total_bytes)?;
             continue;
         }
         if final_path.exists() {
@@ -152,9 +151,7 @@ pub async fn download_speaker_model(
             output.write_all(&chunk).await?;
             hasher.update(&chunk);
             downloaded_for_file += chunk.len() as u64;
-            emit_speaker_progress(
-                &app,
-                spec.id,
+            progress(
                 completed_bytes.saturating_add(downloaded_for_file),
                 total_bytes,
             )?;
@@ -179,20 +176,13 @@ pub async fn download_speaker_model(
 
         tokio::fs::rename(&part_path, &final_path).await?;
         completed_bytes = completed_bytes.saturating_add(file.size_bytes);
-        emit_speaker_progress(&app, spec.id, completed_bytes, total_bytes)?;
+        progress(completed_bytes, total_bytes)?;
     }
 
-    let model = speaker_models::speaker_model_info_for_spec(&app, spec)?;
-    app.emit(
-        "speaker-model-download-completed",
-        SpeakerModelDownloadCompleted {
-            model: model.clone(),
-        },
-    )?;
-    Ok(model)
+    Ok(())
 }
 
-fn emit_progress(
+pub(crate) fn emit_progress(
     app: &AppHandle,
     model_id: &str,
     downloaded_bytes: u64,

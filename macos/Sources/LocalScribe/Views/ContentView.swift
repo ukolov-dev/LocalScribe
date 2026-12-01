@@ -72,9 +72,14 @@ struct ContentView: View {
                         Spacer()
                         Button("Остановить запись", action: store.stopMeeting)
                     } else {
-                        Button(action: store.startMeeting) {
+                        Button(action: { store.startMeeting() }) {
                             Label("Записать встречу", systemImage: "record.circle")
                         }.disabled(!store.canRecord)
+                        Button { store.startMeeting(live: true) } label: {
+                            Label("Live", systemImage: "captions.bubble")
+                        }
+                        .disabled(!store.canRecord)
+                        .help("Живые субтитры на русском и английском")
                         Spacer()
                     }
                 }
@@ -159,12 +164,24 @@ struct ContentView: View {
                     Button("TXT") { store.export("txt") }
                     Button("MD") { store.export("md") }
                 }.disabled(store.text.isEmpty || store.busy)
-                TextEditor(text: $store.text)
-                    .font(.system(size: 13)).scrollContentBackground(.hidden)
-                    .padding(6).background(.background.opacity(0.5), in: RoundedRectangle(cornerRadius: 9))
-                    .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(.quaternary))
-                    .frame(minHeight: 100, maxHeight: .infinity).disabled(store.busy)
-                    .accessibilityLabel("Текст расшифровки со спикерами")
+                if #available(macOS 15.0, *), let captions = store.liveCaptions, store.recordingStartedAt != nil {
+                    ScrollView {
+                        Text(captions.text.isEmpty ? "Ожидание речи…" : captions.text)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .textSelection(.enabled)
+                    }
+                    .defaultScrollAnchor(.bottom, for: .sizeChanges)
+                    .padding(6)
+                    .frame(height: 180)
+                    .accessibilityLabel("Живые субтитры")
+                } else {
+                    TextEditor(text: $store.text)
+                        .font(.system(size: 13)).scrollContentBackground(.hidden)
+                        .padding(6).background(.background.opacity(0.5), in: RoundedRectangle(cornerRadius: 9))
+                        .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(.quaternary))
+                        .frame(minHeight: 100, maxHeight: .infinity).disabled(store.busy)
+                        .accessibilityLabel("Текст расшифровки со спикерами")
+                }
             }
         }
         .padding(.trailing, 4)

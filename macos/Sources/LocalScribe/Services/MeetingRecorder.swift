@@ -57,9 +57,11 @@ final class MeetingRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
     private var stream: SCStream?
     private var captureError: Error?
     private var acceptingSamples = true
+    private let liveSpeech: LiveSpeech?
     private let interrupted: @Sendable () -> Void
 
-    init(interrupted: @escaping @Sendable () -> Void) throws {
+    init(liveSpeech: LiveSpeech? = nil, interrupted: @escaping @Sendable () -> Void) throws {
+        self.liveSpeech = liveSpeech
         self.interrupted = interrupted
         directory = TranscriptDraft.url.deletingLastPathComponent()
             .appendingPathComponent("Meetings/\(UUID().uuidString)", isDirectory: true)
@@ -99,11 +101,11 @@ final class MeetingRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
         var failure: Error?
         do { try await stream?.stopCapture() } catch { failure = error }
         stream = nil
-        captureStopped()
         let captureError = queue.sync {
             acceptingSamples = false
             return self.captureError
         }
+        captureStopped()
         var tracks: [Track] = []
         for (file, isMicrophone) in [(system, false), (microphone, true)] {
             do {
@@ -118,8 +120,12 @@ final class MeetingRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
               sampleBuffer.presentationTimeStamp.isNumeric, sampleBuffer.numSamples > 0 else { return }
         do {
             switch type {
-            case .audio: try system.append(sampleBuffer)
-            case .microphone: try microphone.append(sampleBuffer)
+            case .audio:
+                try system.append(sampleBuffer)
+                liveSpeech?.feed(sampleBuffer, microphone: false)
+            case .microphone:
+                try microphone.append(sampleBuffer)
+                liveSpeech?.feed(sampleBuffer, microphone: true)
             default: break
             }
         } catch { fail(error) }

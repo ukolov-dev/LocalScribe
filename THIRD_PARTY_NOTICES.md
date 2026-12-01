@@ -27,6 +27,10 @@ Relevant upstream references:
 - https://github.com/openai/whisper/blob/main/LICENSE
 - https://huggingface.co/ggerganov/whisper.cpp
 
+## Live captions
+
+The [PengChengStarling](https://huggingface.co/stdo/PengChengStarling) streaming model is published under Apache 2.0. LocalScribe downloads a [pinned sherpa-onnx export](https://huggingface.co/csukuangfj/sherpa-onnx-streaming-zipformer-ar_en_id_ja_ru_th_vi_zh-2025-02-10/tree/c6726c1147387ad2a11148b33973135d92a55e6c) with SHA-256 verification.
+
 ## Speaker Models
 
 LocalScribe can manage optional speaker model files. These files are not committed to this repository and have separate upstream licenses and distribution terms.

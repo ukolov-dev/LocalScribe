@@ -33,6 +33,7 @@ async fn dispatch(app: AppHandle, request: &Request) -> AppResult<Value> {
     let a = &request.args;
     let result = match request.command.as_str() {
         "health" => json!({"status":"ok"}),
+        "prepare_live_model" => serde_json::to_value(crate::live_asr::prepare(&app).await?)?,
         "list_models" => serde_json::to_value(crate::list_models(app)?)?,
         "download_model" => {
             serde_json::to_value(crate::download_model(app, argument(a, "modelId")?).await?)?

@@ -161,16 +161,6 @@ pub fn path_for_file_spec(
     Ok(speaker_models_dir(app)?.join(pack.id).join(file.file_name))
 }
 
-pub fn part_path_for_file_spec(
-    app: &AppHandle,
-    pack: &SpeakerModelSpec,
-    file: &SpeakerModelFileSpec,
-) -> AppResult<PathBuf> {
-    Ok(speaker_models_dir(app)?
-        .join(pack.id)
-        .join(format!("{}.part", file.file_name)))
-}
-
 pub fn list_speaker_models(app: &AppHandle) -> AppResult<Vec<SpeakerModelInfo>> {
     let mut models = SPEAKER_MODEL_SPECS
         .iter()
