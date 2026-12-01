@@ -115,7 +115,7 @@ final class TranscriptionStore: ObservableObject {
             pendingMeetingStart = live
             return
         }
-        guard selectedModel != nil else {
+        guard live || selectedModel != nil else {
             showModels = true
             status = "Загрузите модель для расшифровки встреч."
             return
@@ -137,7 +137,6 @@ final class TranscriptionStore: ObservableObject {
                     }, unavailable: { [weak self] in
                         guard let self, self.liveSessionID == id else { return }
                         self.liveSessionID = nil
-                        self.liveCaptions = nil
                         if self.recordingStartedAt != nil {
                             self.status = "Идёт запись встречи"
                             self.error = "Live-субтитры остановились. Запись аудио продолжается."
@@ -178,7 +177,11 @@ final class TranscriptionStore: ObservableObject {
         meetingRecorder = nil
         status = "Сохранение записи…"
         Task {
+            var liveResult: (hasText: Bool, interrupted: Bool)?
             let (tracks, captureError) = await recorder.stop {
+                if let captions = self.liveCaptions {
+                    liveResult = (self.publishLiveTranscript(captions), self.liveSessionID == nil)
+                }
                 self.recordingStartedAt = nil
                 self.stopLiveSpeech()
             }
@@ -187,6 +190,11 @@ final class TranscriptionStore: ObservableObject {
                 currentJob = nil
                 busy = false
                 resumePending()
+            }
+            if let liveResult {
+                finishLiveMeeting(directory: recorder.directory, tracks: tracks, captureError: captureError,
+                                  hasText: liveResult.hasText, interrupted: liveResult.interrupted)
+                return
             }
             do {
                 guard let origin = tracks.map(\.start).min() else {
@@ -239,6 +247,39 @@ final class TranscriptionStore: ObservableObject {
                 let location = tracks.isEmpty && captureError == nil ? "" : "\nАудио: \(recorder.directory.path)"
                 self.error = error.localizedDescription + location
             }
+        }
+    }
+
+    func publishLiveTranscript(_ captions: LiveCaptions) -> Bool {
+        let captured = captions.text
+        guard !captured.isEmpty else { return false }
+        fileName = "Встреча.m4a"
+        transcript = nil
+        text = captured
+        return true
+    }
+
+    @available(macOS 15.0, *)
+    private func finishLiveMeeting(directory: URL, tracks: [MeetingRecorder.Track], captureError: Error?,
+                                   hasText: Bool, interrupted: Bool) {
+        status = hasText ? "Готово" : "Речь не распознана"
+        progress = 100
+        let saved = hasText && saveDraft()
+        let audioLocation = "\nАудио: \(directory.path)"
+        if let captureError {
+            error = "Запись прервана: \(captureError.localizedDescription)" + audioLocation
+        } else if tracks.isEmpty {
+            try? FileManager.default.removeItem(at: directory)
+            error = "Аудио не получено."
+        } else if interrupted {
+            error = (hasText ? "Сохранён неполный транскрипт Live." : "Live-субтитры остановились.") + audioLocation
+        } else if tracks.count < 2 {
+            let source = tracks.contains(where: \.microphone) ? "Звук Mac" : "Микрофон"
+            error = "Нет аудиоданных из источника «\(source)»." + audioLocation
+        } else if saved {
+            try? FileManager.default.removeItem(at: directory)
+        } else {
+            error = (error ?? "Live не распознал речь.") + audioLocation
         }
     }
 

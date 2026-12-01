@@ -166,7 +166,8 @@ struct ContentView: View {
                 }.disabled(store.text.isEmpty || store.busy)
                 if #available(macOS 15.0, *), let captions = store.liveCaptions, store.recordingStartedAt != nil {
                     ScrollView {
-                        Text(captions.text.isEmpty ? "Ожидание речи…" : captions.text)
+                        let preview = captions.previewText
+                        Text(preview.isEmpty ? "Ожидание речи…" : preview)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .textSelection(.enabled)
                     }
