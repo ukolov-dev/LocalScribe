@@ -13,6 +13,37 @@ final class LiveSpeechTests: XCTestCase {
     }
 
     func testCapturePacketResamplesFrom48KHzAndIncludesTrackAndPCM() throws {
+        var encoder = LiveAudioEncoder()
+        let captured = try captureSample()
+        _ = try encoder.packet(captured, microphone: true)
+        let packet = try XCTUnwrap(encoder.packet(captured, microphone: true))
+        XCTAssertEqual(packet.first, 1)
+        let frames = packet[1..<5].withUnsafeBytes { $0.loadUnaligned(as: UInt32.self).littleEndian }
+        XCTAssertEqual(Int(frames), 1_600, accuracy: 32)
+        XCTAssertEqual(packet.count, 5 + Int(frames) * MemoryLayout<Float>.size)
+        let pcm = packet[5..<9].withUnsafeBytes { $0.loadUnaligned(as: Float.self) }
+        XCTAssertEqual(pcm, 0.25, accuracy: 0.01)
+    }
+
+    @MainActor func testBlockedWorkerReportsOverflowBeforeRecordingStops() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let worker = directory.appendingPathComponent("slow-worker")
+        try Data("#!/bin/sh\nexec /bin/sleep 30\n".utf8).write(to: worker)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: worker.path)
+
+        let warning = expectation(description: "Live reports overload while the worker is still blocked")
+        warning.assertForOverFulfill = true
+        let live = try LiveSpeech(modelDirectory: directory.path, executableURL: worker,
+                                  onCaption: { _ in }, unavailable: { warning.fulfill() })
+        defer { live.stop() }
+        let sample = try captureSample()
+        for index in 0..<512 { live.feed(sample, microphone: index.isMultiple(of: 2)) }
+        await fulfillment(of: [warning], timeout: 1)
+    }
+
+    private func captureSample() throws -> CMSampleBuffer {
         let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 1))
         let count = 4_800
         var block: CMBlockBuffer?
@@ -33,15 +64,6 @@ final class LiveSpeechTests: XCTestCase {
             formatDescription: format.formatDescription, sampleCount: count,
             presentationTimeStamp: .zero, packetDescriptions: nil, sampleBufferOut: &sample
         ), noErr)
-        var encoder = LiveAudioEncoder()
-        let captured = try XCTUnwrap(sample)
-        _ = try encoder.packet(captured, microphone: true)
-        let packet = try XCTUnwrap(encoder.packet(captured, microphone: true))
-        XCTAssertEqual(packet.first, 1)
-        let frames = packet[1..<5].withUnsafeBytes { $0.loadUnaligned(as: UInt32.self).littleEndian }
-        XCTAssertEqual(Int(frames), 1_600, accuracy: 32)
-        XCTAssertEqual(packet.count, 5 + Int(frames) * MemoryLayout<Float>.size)
-        let pcm = packet[5..<9].withUnsafeBytes { $0.loadUnaligned(as: Float.self) }
-        XCTAssertEqual(pcm, 0.25, accuracy: 0.01)
+        return try XCTUnwrap(sample)
     }
 }

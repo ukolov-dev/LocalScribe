@@ -78,7 +78,7 @@ struct ContentView: View {
                         Button { store.startMeeting(live: true) } label: {
                             Label("Live", systemImage: "captions.bubble")
                         }
-                        .disabled(!store.canRecord)
+                        .disabled(!store.canRecord || store.deletingLiveModel)
                         .help("Живые субтитры на русском и английском")
                         Spacer()
                     }

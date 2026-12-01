@@ -40,6 +40,8 @@ final class TranscriptionStore: ObservableObject {
     private var liveSpeech: LiveSpeech?
     private var liveSessionID: UUID?
     @Published private(set) var liveCaptions: LiveCaptions?
+    @Published private(set) var liveModelCached = false
+    @Published private(set) var deletingLiveModel = false
     private var polling: Task<Void, Never>?
     private var draftSave: Task<Void, Never>?
 
@@ -54,7 +56,9 @@ final class TranscriptionStore: ObservableObject {
             do {
                 struct Health: Decodable { let status: String }
                 let _: Health = try await engine.call("health")
-                try await refreshModels(); ready = true; status = "Готово"
+                try await refreshModels()
+                if let cached: Bool = try? await engine.call("has_live_model_cache") { liveModelCached = cached }
+                ready = true; status = "Готово"
                 resumePending()
                 polling = Task { [weak self] in
                     while !Task.isCancelled {
@@ -106,7 +110,7 @@ final class TranscriptionStore: ObservableObject {
     }
     @available(macOS 15.0, *)
     func startMeeting(live: Bool = false) {
-        guard canRecord else { return }
+        guard canRecord, !live || !deletingLiveModel else { return }
         if checkingImport {
             pendingMeetingStart = live
             return
@@ -123,6 +127,7 @@ final class TranscriptionStore: ObservableObject {
             do {
                 if live {
                     let directory: String = try await engine.call("prepare_live_model")
+                    liveModelCached = true
                     let id = UUID()
                     liveSessionID = id
                     liveCaptions = LiveCaptions()
@@ -132,7 +137,13 @@ final class TranscriptionStore: ObservableObject {
                     }, unavailable: { [weak self] in
                         guard let self, self.liveSessionID == id else { return }
                         self.liveSessionID = nil
-                        self.error = "Live-субтитры остановились. Аудио продолжает записываться."
+                        self.liveCaptions = nil
+                        if self.recordingStartedAt != nil {
+                            self.status = "Идёт запись встречи"
+                            self.error = "Live-субтитры остановились. Запись аудио продолжается."
+                        } else {
+                            self.error = "Не удалось запустить Live-субтитры."
+                        }
                     })
                     status = "Подключение микрофона и звука Mac…"
                 }
@@ -148,11 +159,12 @@ final class TranscriptionStore: ObservableObject {
                     throw error
                 }
                 recordingStartedAt = Date()
-                status = live ? "Live · русский и английский" : "Идёт запись встречи"
+                status = liveSessionID != nil ? "Live · русский и английский" : "Идёт запись встречи"
                 if recorder.wasInterrupted { stopMeeting() }
             } catch {
                 meetingRecorder = nil
                 stopLiveSpeech()
+                if live, let cached: Bool = try? await engine.call("has_live_model_cache") { liveModelCached = cached }
                 busy = false
                 status = "Запись не началась"
                 self.error = error.localizedDescription
@@ -304,6 +316,17 @@ final class TranscriptionStore: ObservableObject {
         Task {
             do { try await engine.callVoid(speakers ? "delete_speaker_model" : "delete_model", ["modelId": id]); try await refreshModels() }
             catch { self.error = error.localizedDescription }
+        }
+    }
+    func deleteLiveModel() {
+        guard !busy, !deletingLiveModel else { return }
+        deletingLiveModel = true
+        Task {
+            defer { deletingLiveModel = false }
+            do {
+                try await engine.callVoid("delete_live_model")
+                liveModelCached = false
+            } catch { self.error = error.localizedDescription }
         }
     }
     func customModel(speakers: Bool = false) {

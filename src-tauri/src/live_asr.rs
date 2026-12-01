@@ -9,6 +9,7 @@ use tauri::AppHandle;
 
 pub const MODEL_ID: &str = "live-zipformer";
 const SAMPLE_RATE: i32 = 16_000;
+static MODEL_CACHE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 macro_rules! asset {
     ($name:literal, $remote:literal, $bytes:literal, $sha:literal) => {
@@ -55,14 +56,34 @@ const FILES: &[SpeakerModelFileSpec] = &[
 ];
 
 pub async fn prepare(app: &AppHandle) -> AppResult<String> {
-    static DOWNLOAD: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
-    let _guard = DOWNLOAD.lock().await;
-    let directory = crate::models::models_dir(app)?.join(MODEL_ID);
+    let _guard = MODEL_CACHE.lock().await;
+    let directory = model_directory(app)?;
     crate::downloader::download_pack(&directory, FILES, |bytes, total| {
         crate::downloader::emit_progress(app, MODEL_ID, bytes, total)
     })
     .await?;
     Ok(crate::errors::display_path(&directory))
+}
+
+fn model_directory(app: &AppHandle) -> AppResult<std::path::PathBuf> {
+    Ok(crate::models::models_dir(app)?.join(MODEL_ID))
+}
+
+pub fn has_cached_files(app: &AppHandle) -> AppResult<bool> {
+    match std::fs::read_dir(model_directory(app)?) {
+        Ok(mut entries) => Ok(entries.next().transpose()?.is_some()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(error.into()),
+    }
+}
+
+pub async fn delete_model(app: &AppHandle) -> AppResult<()> {
+    let _guard = MODEL_CACHE.lock().await;
+    match tokio::fs::remove_dir_all(model_directory(app)?).await {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(error.into()),
+    }
 }
 
 #[derive(Serialize)]

@@ -25,7 +25,7 @@ struct LiveCaptions {
     var text: String { (lines + partial.filter { !$0.isEmpty }).joined(separator: "\n") }
 }
 
-// The pipe and audio converters are accessed only on the writer queue.
+// Only the writer queue accesses the stdin handle and audio encoder after launch.
 final class LiveSpeech: @unchecked Sendable {
     private let process = Process()
     private let input = Pipe()
@@ -34,21 +34,24 @@ final class LiveSpeech: @unchecked Sendable {
     private let backlog = DispatchSemaphore(value: 128)
     private var encoder = LiveAudioEncoder()
     private var outputBuffer = Data()
-    private var writeFailed = false
+    private let state = NSLock()
+    private var stopped = false
     private let onCaption: @MainActor (LiveCaption) -> Void
     private let unavailable: @MainActor () -> Void
 
-    @MainActor init(modelDirectory: String, onCaption: @escaping @MainActor (LiveCaption) -> Void,
+    @MainActor init(modelDirectory: String,
+                    executableURL: URL = Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/localscribe-engine"),
+                    onCaption: @escaping @MainActor (LiveCaption) -> Void,
                     unavailable: @escaping @MainActor () -> Void) throws {
         self.onCaption = onCaption
         self.unavailable = unavailable
-        process.executableURL = Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/localscribe-engine")
+        process.executableURL = executableURL
         process.arguments = ["--live-asr", modelDirectory]
         process.standardInput = input
         process.standardOutput = output
         process.standardError = FileHandle.nullDevice
         process.terminationHandler = { [weak self] _ in
-            DispatchQueue.main.async { self?.unavailable() }
+            self?.finish(warning: true)
         }
         guard fcntl(input.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1) != -1 else {
             throw NativeError("Не удалось открыть аудиоканал Live.")
@@ -62,23 +65,34 @@ final class LiveSpeech: @unchecked Sendable {
     }
 
     func feed(_ sample: CMSampleBuffer, microphone: Bool) {
-        guard backlog.wait(timeout: .now()) == .success else { return }
+        guard !state.withLock({ stopped }) else { return }
+        guard backlog.wait(timeout: .now()) == .success else {
+            finish(warning: true)
+            return
+        }
         writer.async { [self] in
             defer { backlog.signal() }
-            guard !writeFailed else { return }
+            guard !state.withLock({ stopped }) else { return }
             do {
                 if let packet = try encoder.packet(sample, microphone: microphone) {
                     try input.fileHandleForWriting.write(contentsOf: packet)
                 }
             } catch {
-                writeFailed = true
-                DispatchQueue.main.async { self.unavailable() }
-                try? input.fileHandleForWriting.close()
+                finish(warning: true)
             }
         }
     }
 
-    func stop() {
+    func stop() { finish(warning: false) }
+
+    private func finish(warning: Bool) {
+        let first = state.withLock {
+            guard !stopped else { return false }
+            stopped = true
+            return true
+        }
+        guard first else { return }
+        if warning { DispatchQueue.main.async { self.unavailable() } }
         writer.async { [self] in try? input.fileHandleForWriting.close() }
         // A stuck recognizer must not leave the writer blocked on a full pipe.
         let child = process
