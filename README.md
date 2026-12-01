@@ -13,7 +13,7 @@ LocalScribe is a privacy-first desktop speech-to-text app for macOS. It transcri
 The macOS interface is SwiftUI hosted in an AppKit menu-bar panel. It launches without a Dock icon or a visible window.
 
 > [!NOTE]
-> LocalScribe is currently an alpha for Apple Silicon on macOS 13+. The [v0.3.2 binary](https://github.com/ukolov-dev/LocalScribe/releases/tag/v0.3.2) is an ad-hoc-signed prerelease: macOS Gatekeeper may require Control-clicking the app, choosing Open, and confirming once. A Developer ID signed and notarized build is planned.
+> LocalScribe is currently an alpha for Apple Silicon on macOS 13+. The [v0.3.3 binary](https://github.com/ukolov-dev/LocalScribe/releases/tag/v0.3.3) is an ad-hoc-signed prerelease: macOS Gatekeeper may require Control-clicking the app, choosing Open, and confirming once. A Developer ID signed and notarized build is planned.
 
 ## Why LocalScribe?
 
@@ -136,7 +136,7 @@ Known limitations:
 - Speaker diarization can confuse similar voices, short interjections and overlapping speech. It assigns anonymous Speaker N labels within each recording; it does not identify a person by name or recover two simultaneous transcripts. Old unused speaker-model files remain on disk for compatibility; the active pipeline uses the Pyannote + 3D-Speaker pack.
 - The full Turbo model can be slow when running on CPU.
 - `SRT` and `VTT` export are planned; the current app exports `TXT` and `MD`.
-- The v0.3.2 macOS prerelease is not Developer ID signed or notarized.
+- The v0.3.3 macOS prerelease is not Developer ID signed or notarized.
 - Production Developer ID secrets are not configured in GitHub yet.
 - Downloadable model licenses must be rechecked before the project ever bundles models directly.
 
