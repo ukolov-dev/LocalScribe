@@ -36,7 +36,12 @@ final class TranscriptionStore: ObservableObject {
     private var transcript: Transcript?
     private var pendingURL: URL?
     private var checkingImport = false
-    private var pendingMeetingStart = false
+    private var pendingMeetingStart: Bool?
+    private var liveSpeech: LiveSpeech?
+    private var liveSessionID: UUID?
+    @Published private(set) var liveCaptions: LiveCaptions?
+    @Published private(set) var liveModelCached = false
+    @Published private(set) var deletingLiveModel = false
     private var polling: Task<Void, Never>?
     private var draftSave: Task<Void, Never>?
 
@@ -51,7 +56,9 @@ final class TranscriptionStore: ObservableObject {
             do {
                 struct Health: Decodable { let status: String }
                 let _: Health = try await engine.call("health")
-                try await refreshModels(); ready = true; status = "Готово"
+                try await refreshModels()
+                if let cached: Bool = try? await engine.call("has_live_model_cache") { liveModelCached = cached }
+                ready = true; status = "Готово"
                 resumePending()
                 polling = Task { [weak self] in
                     while !Task.isCancelled {
@@ -62,7 +69,7 @@ final class TranscriptionStore: ObservableObject {
             } catch { self.error = error.localizedDescription }
         }
     }
-    func stop() { polling?.cancel(); draftSave?.cancel(); saveDraft(); engine.stop() }
+    func stop() { liveSpeech?.stop(); polling?.cancel(); draftSave?.cancel(); saveDraft(); engine.stop() }
     private func scheduleDraftSave() {
         guard !busy else { return }
         draftSave?.cancel()
@@ -102,10 +109,10 @@ final class TranscriptionStore: ObservableObject {
         Task { await transcribe(url, imported: nil) }
     }
     @available(macOS 15.0, *)
-    func startMeeting() {
-        guard canRecord else { return }
+    func startMeeting(live: Bool = false) {
+        guard canRecord, !live || !deletingLiveModel else { return }
         if checkingImport {
-            pendingMeetingStart = true
+            pendingMeetingStart = live
             return
         }
         guard selectedModel != nil else {
@@ -115,10 +122,32 @@ final class TranscriptionStore: ObservableObject {
         }
         busy = true
         error = nil
-        status = "Подключение микрофона и звука Mac…"
+        status = live ? "Подготовка модели Live…" : "Подключение микрофона и звука Mac…"
         Task { [self] in
             do {
-                let recorder = try MeetingRecorder { [weak self] in
+                if live {
+                    let directory: String = try await engine.call("prepare_live_model")
+                    liveModelCached = true
+                    let id = UUID()
+                    liveSessionID = id
+                    liveCaptions = LiveCaptions()
+                    liveSpeech = try LiveSpeech(modelDirectory: directory, onCaption: { [weak self] caption in
+                        guard self?.liveSessionID == id else { return }
+                        self?.liveCaptions?.receive(caption)
+                    }, unavailable: { [weak self] in
+                        guard let self, self.liveSessionID == id else { return }
+                        self.liveSessionID = nil
+                        self.liveCaptions = nil
+                        if self.recordingStartedAt != nil {
+                            self.status = "Идёт запись встречи"
+                            self.error = "Live-субтитры остановились. Запись аудио продолжается."
+                        } else {
+                            self.error = "Не удалось запустить Live-субтитры."
+                        }
+                    })
+                    status = "Подключение микрофона и звука Mac…"
+                }
+                let recorder = try MeetingRecorder(liveSpeech: liveSpeech) { [weak self] in
                     Task { @MainActor in
                         if self?.recordingStartedAt != nil { self?.stopMeeting() }
                     }
@@ -130,10 +159,12 @@ final class TranscriptionStore: ObservableObject {
                     throw error
                 }
                 recordingStartedAt = Date()
-                status = "Идёт запись встречи"
+                status = liveSessionID != nil ? "Live · русский и английский" : "Идёт запись встречи"
                 if recorder.wasInterrupted { stopMeeting() }
             } catch {
                 meetingRecorder = nil
+                stopLiveSpeech()
+                if live, let cached: Bool = try? await engine.call("has_live_model_cache") { liveModelCached = cached }
                 busy = false
                 status = "Запись не началась"
                 self.error = error.localizedDescription
@@ -149,6 +180,7 @@ final class TranscriptionStore: ObservableObject {
         Task {
             let (tracks, captureError) = await recorder.stop {
                 self.recordingStartedAt = nil
+                self.stopLiveSpeech()
             }
             defer {
                 meetingTrackIndex = nil
@@ -210,6 +242,13 @@ final class TranscriptionStore: ObservableObject {
         }
     }
 
+    private func stopLiveSpeech() {
+        liveSessionID = nil
+        liveCaptions = nil
+        liveSpeech?.stop()
+        liveSpeech = nil
+    }
+
     private func makeOptions(job: String, url: URL, model: SpeechModel, imported: ImportRequest?) -> TranscriptionOptions {
         TranscriptionOptions(jobId: job, filePath: url.path, modelId: model.id, language: imported?.options.language ?? language, decodingPreset: imported?.options.decodingPreset ?? preset, initialPrompt: prompt.isEmpty ? nil : prompt, timestamps: imported?.options.timestamps ?? timestamps, engine: engineMode)
     }
@@ -250,9 +289,9 @@ final class TranscriptionStore: ObservableObject {
         defer {
             checkingImport = false
             resumePending()
-            if #available(macOS 15.0, *), pendingMeetingStart {
-                pendingMeetingStart = false
-                startMeeting()
+            if #available(macOS 15.0, *), let live = pendingMeetingStart {
+                pendingMeetingStart = nil
+                startMeeting(live: live)
             }
         }
         do {
@@ -277,6 +316,17 @@ final class TranscriptionStore: ObservableObject {
         Task {
             do { try await engine.callVoid(speakers ? "delete_speaker_model" : "delete_model", ["modelId": id]); try await refreshModels() }
             catch { self.error = error.localizedDescription }
+        }
+    }
+    func deleteLiveModel() {
+        guard !busy, !deletingLiveModel else { return }
+        deletingLiveModel = true
+        Task {
+            defer { deletingLiveModel = false }
+            do {
+                try await engine.callVoid("delete_live_model")
+                liveModelCached = false
+            } catch { self.error = error.localizedDescription }
         }
     }
     func customModel(speakers: Bool = false) {
@@ -307,6 +357,11 @@ final class TranscriptionStore: ObservableObject {
         }
     }
     private func event(_ name: String, _ payload: [String: Any]) {
+        if name == "model-download-progress", payload["modelId"] as? String == "live-zipformer" {
+            let percent = Int(payload["progress"] as? Double ?? 0)
+            status = "Загрузка модели Live… \(percent)%"
+            return
+        }
         if name == "transcription-progress", payload["jobId"] as? String == currentJob {
             if let value = payload["progress"] as? Double {
                 progress = meetingTrackIndex.map { (Double($0) * 100 + value) / Double(meetingTrackCount) } ?? value

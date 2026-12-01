@@ -27,6 +27,22 @@ struct ModelsView: View {
                                 ForEach(installed, content: speechRow)
                             }
                         }
+                        if #available(macOS 15.0, *), store.liveModelCached {
+                            Section("Живые субтитры") {
+                                HStack {
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Text("Zipformer Live").font(.headline)
+                                        Text("323 МиБ · русский и английский").font(.caption).foregroundStyle(.secondary)
+                                    }
+                                    Spacer()
+                                    Button(role: .destructive, action: store.deleteLiveModel) {
+                                        Image(systemName: "trash")
+                                    }
+                                    .help("Удалить модель Live")
+                                    .disabled(store.busy || store.deletingLiveModel)
+                                }
+                            }
+                        }
                         if !available.isEmpty {
                             Section("Доступны для загрузки") {
                                 ForEach(available, content: speechRow)

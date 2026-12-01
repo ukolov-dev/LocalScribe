@@ -4,6 +4,7 @@ mod downloader;
 mod errors;
 pub mod export;
 mod integration;
+mod live_asr;
 mod meeting_api;
 mod models;
 mod native_worker;
@@ -205,6 +206,13 @@ fn fail_integration_request(app: AppHandle, job_id: String, message: String) -> 
 pub fn run() {
     if std::env::args().nth(1).as_deref() == Some("--diarize") {
         if let Err(error) = diarization::run_cli(&std::env::args().skip(2).collect::<Vec<_>>()) {
+            eprintln!("{error}");
+            std::process::exit(1);
+        }
+        return;
+    }
+    if std::env::args().nth(1).as_deref() == Some("--live-asr") {
+        if let Err(error) = live_asr::run_cli(&std::env::args().skip(2).collect::<Vec<_>>()) {
             eprintln!("{error}");
             std::process::exit(1);
         }
