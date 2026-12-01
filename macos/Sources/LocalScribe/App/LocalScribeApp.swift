@@ -14,9 +14,23 @@ enum LocalScribeMain {
     }
 }
 
-private final class TrayPanel: NSPanel {
+final class TrayPanel: NSPanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
+    var clearTranscript: (() -> Bool)?
+
+    override func sendEvent(_ event: NSEvent) {
+        if handleBackspace(event) { return }
+        super.sendEvent(event)
+    }
+
+    func handleBackspace(_ event: NSEvent) -> Bool {
+        guard event.type == .keyDown, event.keyCode == 51,
+              event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty,
+              attachedSheet == nil, !(firstResponder is NSTextView) else { return false }
+        if event.isARepeat { return true }
+        return clearTranscript?() ?? false
+    }
 }
 
 @MainActor
@@ -35,6 +49,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         panel.isReleasedWhenClosed = false; panel.level = .floating
         panel.backgroundColor = .clear; panel.isOpaque = false; panel.hasShadow = true
         panel.title = "LocalScribe"
+        panel.clearTranscript = { [weak self] in
+            guard let self, !self.store.busy, !self.store.showModels, !self.store.isPresentingDialog,
+                  !self.store.text.isEmpty else { return false }
+            let previous = self.store.text
+            self.panel.undoManager?.registerUndo(withTarget: self.store) { $0.text = previous }
+            self.store.text = ""
+            self.store.status = "Транскрипт очищен"
+            return true
+        }
         let content = ContentView(store: store, close: { [weak self] in self?.panel.orderOut(nil) })
             .background(.regularMaterial).clipShape(RoundedRectangle(cornerRadius: 14))
         panel.contentView = NSHostingView(rootView: content)

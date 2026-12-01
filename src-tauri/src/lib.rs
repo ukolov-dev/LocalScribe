@@ -3,6 +3,8 @@ mod diarization;
 mod downloader;
 mod errors;
 pub mod export;
+mod gigaam;
+mod inference_worker;
 mod integration;
 mod meeting_api;
 mod models;
@@ -203,15 +205,22 @@ fn fail_integration_request(app: AppHandle, job_id: String, message: String) -> 
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    if std::env::args().nth(1).as_deref() == Some("--diarize") {
-        if let Err(error) = diarization::run_cli(&std::env::args().skip(2).collect::<Vec<_>>()) {
+    let mode = std::env::args().nth(1);
+    let worker: Option<fn(&[String]) -> AppResult<()>> = match mode.as_deref() {
+        Some("--diarize") => Some(diarization::run_cli),
+        Some("--gigaam") => Some(gigaam::run_cli),
+        _ => None,
+    };
+    if let Some(worker) = worker {
+        inference_worker::watch_parent();
+        if let Err(error) = worker(&std::env::args().skip(2).collect::<Vec<_>>()) {
             eprintln!("{error}");
             std::process::exit(1);
         }
         return;
     }
     let context = tauri::generate_context!();
-    if std::env::args().nth(1).as_deref() == Some("--native-worker") {
+    if mode.as_deref() == Some("--native-worker") {
         native_worker::run(context);
         return;
     }

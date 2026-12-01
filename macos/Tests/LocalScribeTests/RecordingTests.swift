@@ -23,10 +23,10 @@ final class RecordingTests: XCTestCase {
         }
     }
 
-    func testSpeechCatalogOffersFourDownloadsAndKeepsInstalledModels() {
+    func testSpeechCatalogOffersFiveDownloadsAndKeepsInstalledModels() {
         let candidates = [
             "large-v3-turbo-q5_0", "large-v3-turbo-q8_0", "small-q5_1", "base-q5_1",
-            "tiny-q5_1", "medium-q5_0", "large-v3-q5_0", "distil-large-v3.5", "large-v3-turbo", "large-v3"
+            "tiny-q5_1", "medium-q5_0", "large-v3-q5_0", "distil-large-v3.5", "large-v3-turbo", "large-v3", "gigaam-v3"
         ].map { SpeechModel(id: $0, name: $0, sizeLabel: "", qualityLabel: "",
                             recommended: false, installed: false, custom: false) }
         let installed = [
@@ -36,10 +36,10 @@ final class RecordingTests: XCTestCase {
                         recommended: false, installed: true, custom: true)
         ]
         XCTAssertEqual(candidates.filter(\.availableInCatalog).map(\.id),
-                       ["large-v3-turbo-q5_0", "small-q5_1", "large-v3-q5_0", "large-v3-turbo"])
+                       ["large-v3-turbo-q5_0", "small-q5_1", "large-v3-q5_0", "large-v3-turbo", "gigaam-v3"])
         let models = candidates.filter { $0.id != "large-v3-turbo" } + installed
         XCTAssertEqual(models.filter(\.availableInCatalog).map(\.id),
-                       ["large-v3-turbo-q5_0", "small-q5_1", "large-v3-q5_0"])
+                       ["large-v3-turbo-q5_0", "small-q5_1", "large-v3-q5_0", "gigaam-v3"])
         XCTAssertEqual(models.filter(\.installed).map(\.id), ["large-v3-turbo", "custom"])
     }
 

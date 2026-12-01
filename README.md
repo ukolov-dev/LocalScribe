@@ -8,7 +8,7 @@
 ![Apple Silicon](https://img.shields.io/badge/Apple%20Silicon-M1%20or%20newer-555555)
 ![SwiftUI](https://img.shields.io/badge/UI-SwiftUI-orange?logo=swift&logoColor=white)
 
-LocalScribe is a privacy-first desktop speech-to-text app for macOS. It transcribes audio and video locally with Whisper/whisper.cpp, keeps media on your Mac, and produces editable transcripts with timestamps and automatic speaker labels in a native SwiftUI panel opened only from the macOS menu bar.
+LocalScribe is a privacy-first desktop speech-to-text app for macOS. It transcribes audio and video locally with Whisper or GigaAM v3, keeps media on your Mac, and produces editable transcripts with timestamps and automatic speaker labels in a native SwiftUI panel opened only from the macOS menu bar.
 
 The macOS interface is SwiftUI hosted in an AppKit menu-bar panel. It launches without a Dock icon or a visible window.
 
@@ -18,20 +18,20 @@ The macOS interface is SwiftUI hosted in an AppKit menu-bar panel. It launches w
 ## Why LocalScribe?
 
 - **Offline transcription:** audio and video are processed on-device instead of being uploaded to a cloud transcription service.
-- **Local Whisper models:** download supported GGML models or select a custom Whisper `.bin` file.
+- **Local speech models:** download Whisper or GigaAM v3 for Russian speech, or select a custom Whisper `.bin` file.
 - **macOS tray panel:** drop a recording or choose a file to start immediately. Settings remain collapsed until needed. LocalScribe runs in the macOS menu bar without a Dock icon, with its interface hidden until the tray icon is clicked. Click the menu-bar icon to show or hide the panel, anchored below the icon and kept within the screen. Reopen the running app from Finder to show the panel even if the menu-bar icon is not visible; the current transcription keeps running. Closing the window keeps transcription running in the tray; use Quit LocalScribe in the tray menu to exit.
 - **Meeting recording (macOS 15+):** select **Записать встречу** in the menu-bar panel and allow access to the microphone and system audio. A red dot stays visible on the menu-bar icon while recording. After **Остановить запись**, LocalScribe merges the two transcripts by timestamp, labels the microphone **Я**, and identifies speakers in the Mac audio. Headphones help keep remote voices out of the microphone.
 - **Common media formats:** open standalone AAC/ADTS, WAV, MP3, M4A, MP4, MOV, WebM, and MKV files. Only the audio track is transcribed; video is ignored.
 - **Useful output:** edit the transcript, keep timestamps, automatically identify speakers, and export to `TXT` or Markdown.
 - **Multilingual speech recognition:** use automatic, multilingual, or language-specific decoding modes.
-- **Native macOS interface:** SwiftUI + AppKit. The existing Rust/Whisper engine runs as a private background process without windows or WebViews.
+- **Native macOS interface:** SwiftUI + AppKit. The Rust transcription engine runs as a private background process without windows or WebViews.
 
 ## How It Works
 
-1. Install or select a local Whisper model.
+1. Install or select a local speech model.
 2. Optionally adjust language, decoding quality, and timestamps in Settings.
 3. Drop one audio or video file into LocalScribe or click to choose one. Transcription starts automatically; if a model is missing, install it and the selected recording starts next.
-4. Speaker detection always runs, including for imported meetings. Edit, copy, or export the result. Use Stop to cancel; Escape or the close button hides the panel while processing continues.
+4. Speaker detection always runs, including for imported meetings. Edit, copy, or export the result. Use Stop to cancel. Escape or the close button hides the panel while processing continues. Press Backspace while the panel has focus and no text field is active to clear the transcript.
 
 Speaker diarization uses local Pyannote segmentation and 3D-Speaker ERes2Net embeddings through sherpa-onnx. The number of voices is inferred automatically without a two-person cap. The 46 MB model pack downloads automatically on first use with pinned revisions and SHA-256 verification. A new drop is rejected while a recording is being processed. The latest transcript and edits are saved in a local owner-only draft and restored after relaunch.
 
@@ -51,7 +51,7 @@ LocalScribe claims one request at a time, shows the imported recording in the no
 
 While LocalScribe is running it exposes the meeting library through an authenticated loopback API at `http://127.0.0.1:17865/v1`. The API provides health, meeting-list, meeting-detail, and summary-update routes. A random 64-character bearer token is created in `integration/api-token` with owner-only permissions. The service binds only to loopback and does not enable browser CORS. Media and transcription stay local; only an explicit downstream integration such as the eXpress RND summary action may send transcript text to its configured LLM.
 
-## Whisper Model Manager
+## Speech Model Manager
 
 Models are stored in macOS Application Support. Custom files are linked from their existing location rather than copied.
 
@@ -65,6 +65,8 @@ Built-in downloads cover the useful stable Whisper.cpp profiles:
 - `medium-q5_0`, `large-v3-q5_0`, and `large-v3` — slower multilingual accuracy-focused options.
 - `distil-large-v3.5` — fast long-form transcription for English audio only.
 - Custom Whisper-compatible GGML `.bin` models.
+
+GigaAM v3 E2E CTC INT8 is available for Russian speech on CPU. The model downloads on demand and runs locally through sherpa-onnx.
 
 Every built-in URL is pinned to an immutable Hugging Face revision. Downloads are checked against their exact file size and SHA-256 digest before installation.
 
@@ -121,7 +123,7 @@ sh scripts/verify-ffmpeg-sidecar.sh
 LocalScribe is designed for local-first transcription:
 
 - Input audio and video files are not uploaded by the app.
-- Transcription runs locally through Whisper/whisper.cpp.
+- Transcription runs locally through Whisper/whisper.cpp or GigaAM v3 with sherpa-onnx.
 - Downloaded models remain on the user's machine.
 - No telemetry or cloud speech processing is enabled by default.
 - Network access is used to download speech models and first-use speaker models from the configured Hugging Face endpoints.

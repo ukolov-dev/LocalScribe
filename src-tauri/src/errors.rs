@@ -28,6 +28,8 @@ pub enum AppError {
     Audio(String),
     #[error("Whisper engine failed: {0}")]
     Whisper(String),
+    #[error("{0}")]
+    Asr(String),
     #[error("Speaker diarization failed: {0}")]
     Diarization(String),
     #[error("Transcription completed but produced no text. Try selecting the language manually or use the Q5 model.")]
@@ -59,6 +61,7 @@ impl AppError {
             Self::Network(_) => "NETWORK_ERROR",
             Self::Audio(_) => "AUDIO_ERROR",
             Self::Whisper(_) => "WHISPER_ERROR",
+            Self::Asr(_) => "ASR_ERROR",
             Self::Diarization(_) => "DIARIZATION_ERROR",
             Self::EmptyTranscript => "EMPTY_TRANSCRIPT",
             Self::Config(_) => "CONFIG_ERROR",

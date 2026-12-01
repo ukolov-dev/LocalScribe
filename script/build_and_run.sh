@@ -26,6 +26,7 @@ cp "$SWIFT_BINARY_DIR/LocalScribe" "$STAGED_APP/Contents/MacOS/LocalScribe"
 cp "src-tauri/target/$RUST_PROFILE/localscribe" "$STAGED_APP/Contents/MacOS/localscribe-engine"
 cp "$FFMPEG_BINARY" "$STAGED_APP/Contents/MacOS/ffmpeg"
 cp src-tauri/binaries/ffmpeg.LICENSE src-tauri/binaries/ffmpeg.README src-tauri/binaries/ffmpeg.BUILD.txt "$STAGED_APP/Contents/Resources/licenses/"
+cp src-tauri/model-assets/gigaam-v3-tokens.txt "$STAGED_APP/Contents/Resources/"
 cp src-tauri/licenses/* "$STAGED_APP/Contents/Resources/licenses/"
 # Reuse the project's original icon; native packaging does not need a web build.
 ICONSET="$STAGING_ROOT/LocalScribe.iconset"

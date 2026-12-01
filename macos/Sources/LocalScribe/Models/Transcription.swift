@@ -15,6 +15,7 @@ struct SpeechModel: Decodable, Identifiable {
         case "small-q5_1": "Лёгкая модель для слабых Mac"
         case "large-v3-q5_0": "Для сложных записей"
         case "large-v3-turbo": "Полная версия Turbo без квантования"
+        case "gigaam-v3": "Только русский · CPU"
         default: nil
         }
     }
