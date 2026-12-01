@@ -27,6 +27,10 @@ Relevant upstream references:
 - https://github.com/openai/whisper/blob/main/LICENSE
 - https://huggingface.co/ggerganov/whisper.cpp
 
+## GigaAM v3
+
+[GigaAM v3](https://huggingface.co/ai-sage/GigaAM-v3) is released under the MIT license. LocalScribe downloads the [pinned E2E CTC INT8 export](https://huggingface.co/nocmt/GigaAM-v3-E2E-CTC-int8-ONNX/tree/0928919f7df949871b507e16497b9e8cff7d0c6b) and includes its matching token vocabulary. See [GigaAM.LICENSE](src-tauri/licenses/GigaAM.LICENSE).
+
 ## Speaker Models
 
 LocalScribe can manage optional speaker model files. These files are not committed to this repository and have separate upstream licenses and distribution terms.

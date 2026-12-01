@@ -30,6 +30,7 @@ final class TranscriptionStore: ObservableObject {
     private var meetingTrackIndex: Int?
     private var meetingTrackCount = 0
     private var meetingCancelled = false
+    var usesGigaAM: Bool { modelID == "gigaam-v3" }
     var selectedModel: SpeechModel? { models.first { $0.id == modelID && $0.installed } }
     private let engine = EngineClient()
     @Published private var currentJob: String?
@@ -72,9 +73,9 @@ final class TranscriptionStore: ObservableObject {
         }
     }
     @discardableResult private func saveDraft() -> Bool {
-        guard !text.isEmpty || !fileName.isEmpty else { return false }
+        let url = TranscriptDraft.url
+        guard !text.isEmpty || !fileName.isEmpty || FileManager.default.fileExists(atPath: url.path) else { return false }
         do {
-            let url = TranscriptDraft.url
             try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
             try JSONEncoder().encode(TranscriptDraft(text: text, fileName: fileName, transcript: transcript)).write(to: url, options: .atomic)
             try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
@@ -211,7 +212,7 @@ final class TranscriptionStore: ObservableObject {
     }
 
     private func makeOptions(job: String, url: URL, model: SpeechModel, imported: ImportRequest?) -> TranscriptionOptions {
-        TranscriptionOptions(jobId: job, filePath: url.path, modelId: model.id, language: imported?.options.language ?? language, decodingPreset: imported?.options.decodingPreset ?? preset, initialPrompt: prompt.isEmpty ? nil : prompt, timestamps: imported?.options.timestamps ?? timestamps, engine: engineMode)
+        TranscriptionOptions(jobId: job, filePath: url.path, modelId: model.id, language: model.id == "gigaam-v3" ? "ru" : (imported?.options.language ?? language), decodingPreset: imported?.options.decodingPreset ?? preset, initialPrompt: prompt.isEmpty ? nil : prompt, timestamps: imported?.options.timestamps ?? timestamps, engine: engineMode)
     }
 
     func chooseFile() {

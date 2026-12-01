@@ -22,6 +22,8 @@ pub struct ModelSpec {
     pub sha256: Option<&'static str>,
 }
 
+pub const GIGAAM_MODEL_FILE: &str = "gigaam-v3-e2e-ctc-int8.onnx";
+
 pub const CUSTOM_MODEL_ID: &str = "custom";
 
 macro_rules! whisper_cpp_url {
@@ -144,6 +146,17 @@ pub const MODEL_SPECS: &[ModelSpec] = &[
         quality_label: "Maximum quality · unquantized · multilingual",
         url: whisper_cpp_url!("ggml-large-v3.bin"),
         sha256: Some("64d182b440b98d5203c4f9bd541544d84c605196c4f7b845dfa11fb23594d1e2"),
+    },
+    ModelSpec {
+        id: "gigaam-v3",
+        name: "GigaAM v3",
+        file_name: GIGAAM_MODEL_FILE,
+        size_label: "~214 MB",
+        size_bytes: 224_893_668,
+        recommended: false,
+        quality_label: "Russian · CPU · GigaAM E2E CTC INT8",
+        url: "https://huggingface.co/nocmt/GigaAM-v3-E2E-CTC-int8-ONNX/resolve/0928919f7df949871b507e16497b9e8cff7d0c6b/model.int8.onnx",
+        sha256: Some("784d77aaa7a0899a247e72c71d667792087ee4dec985db1f57961767a5f6014f"),
     },
 ];
 

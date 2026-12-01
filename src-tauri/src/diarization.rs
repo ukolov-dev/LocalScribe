@@ -4,14 +4,7 @@ use crate::{
     types::{TranscriptSegment, TranscriptionResult},
 };
 use serde::{Deserialize, Serialize};
-use std::{
-    collections::HashMap,
-    fs,
-    path::Path,
-    process::{Child, Command, Stdio},
-    sync::atomic::{AtomicBool, Ordering},
-    time::Duration,
-};
+use std::{collections::HashMap, path::Path, sync::atomic::AtomicBool};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SpeakerTurn {
@@ -50,7 +43,10 @@ pub fn timed_tokens(
     Ok(group_tokens(tokens, segment.to_str_lossy()?.trim()))
 }
 
-fn group_tokens(tokens: Vec<(Vec<u8>, u64, u64)>, original: &str) -> Vec<TranscriptSegment> {
+pub(crate) fn group_tokens(
+    tokens: Vec<(Vec<u8>, u64, u64)>,
+    original: &str,
+) -> Vec<TranscriptSegment> {
     let mut pieces: Vec<TranscriptSegment> = Vec::new();
     let mut buffer = Vec::new();
     let (mut start, mut end) = (0, 0);
@@ -103,19 +99,6 @@ fn group_tokens(tokens: Vec<(Vec<u8>, u64, u64)>, original: &str) -> Vec<Transcr
 
 /// This entry point runs before AppKit/Tauri initialization; native crashes cannot take down the UI.
 pub fn run_cli(args: &[String]) -> AppResult<()> {
-    #[cfg(unix)]
-    {
-        unsafe extern "C" {
-            fn getppid() -> i32;
-        }
-        let parent = unsafe { getppid() };
-        std::thread::spawn(move || loop {
-            std::thread::sleep(Duration::from_millis(500));
-            if unsafe { getppid() } != parent {
-                std::process::exit(1);
-            }
-        });
-    }
     use sherpa_onnx::{OfflineSpeakerDiarization, OfflineSpeakerDiarizationConfig, Wave};
     if args.len() != 3 {
         return Err(failure(
@@ -164,67 +147,21 @@ pub fn run_cli(args: &[String]) -> AppResult<()> {
     Ok(())
 }
 
-struct Worker {
-    child: Child,
-    output: std::path::PathBuf,
-}
-impl Drop for Worker {
-    fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
-        let _ = fs::remove_file(&self.output);
-    }
-}
-
 pub fn detect_speakers(
     wav: &Path,
     model_dir: &Path,
     cancelled: &AtomicBool,
 ) -> AppResult<Vec<SpeakerTurn>> {
-    if cancelled.load(Ordering::Relaxed) {
-        return Err(AppError::Cancelled);
-    }
-    let output = wav.with_extension("speakers.json");
-    let mut options = fs::OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
-    let file = options.open(&output)?;
-    let child = Command::new(std::env::current_exe()?)
-        .arg("--diarize")
-        .arg(model_dir.join("segmentation.onnx"))
-        .arg(model_dir.join("embedding.onnx"))
-        .arg(wav)
-        .stdin(Stdio::null())
-        .stdout(Stdio::from(file))
-        .stderr(Stdio::null())
-        .spawn();
-    let child = match child {
-        Ok(child) => child,
-        Err(error) => {
-            let _ = fs::remove_file(output);
-            return Err(error.into());
-        }
-    };
-    let mut worker = Worker { child, output };
-    loop {
-        if cancelled.load(Ordering::Relaxed) {
-            return Err(AppError::Cancelled);
-        }
-        if let Some(status) = worker.child.try_wait()? {
-            if !status.success() {
-                return Err(failure(
-                    "Движок спикеров завершился с ошибкой. Проверьте модели и повторите попытку.",
-                ));
-            }
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(100));
-    }
-    let turns: Vec<SpeakerTurn> = serde_json::from_slice(&fs::read(&worker.output)?)?;
+    let turns: Vec<SpeakerTurn> = crate::inference_worker::run(
+        "--diarize",
+        &[
+            &model_dir.join("segmentation.onnx"),
+            &model_dir.join("embedding.onnx"),
+        ],
+        wav,
+        cancelled,
+        failure("Движок спикеров завершился с ошибкой. Проверьте модели и повторите попытку."),
+    )?;
     if turns
         .iter()
         .any(|s| s.end_ms <= s.start_ms || s.speaker == 0)

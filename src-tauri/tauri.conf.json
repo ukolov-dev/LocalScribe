@@ -41,7 +41,9 @@
     "resources": {
       "binaries/ffmpeg.LICENSE": "licenses/ffmpeg.LICENSE",
       "binaries/ffmpeg.README": "licenses/ffmpeg.README",
-      "binaries/ffmpeg.BUILD.txt": "licenses/ffmpeg.BUILD.txt"
+      "binaries/ffmpeg.BUILD.txt": "licenses/ffmpeg.BUILD.txt",
+      "model-assets/gigaam-v3-tokens.txt": "gigaam-v3-tokens.txt",
+      "licenses/GigaAM.LICENSE": "licenses/GigaAM.LICENSE"
     },
     "icon": [
       "icons/32x32.png",

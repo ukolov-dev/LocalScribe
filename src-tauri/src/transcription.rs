@@ -44,9 +44,9 @@ struct RunConfig {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct MultilingualChunk {
-    decode_start: usize,
-    decode_end: usize,
+pub(crate) struct MultilingualChunk {
+    pub(crate) decode_start: usize,
+    pub(crate) decode_end: usize,
     output_start: usize,
     output_end: usize,
 }
@@ -117,7 +117,7 @@ fn multilingual_overlap_seconds(language: &str) -> usize {
     }
 }
 
-fn build_multilingual_chunk_plan(
+pub(crate) fn build_chunk_plan(
     total_samples: usize,
     chunk_seconds: usize,
     overlap_seconds: usize,
@@ -149,7 +149,7 @@ fn build_multilingual_chunk_plan(
     chunks
 }
 
-fn crop_segments_to_chunk_output(
+pub(crate) fn crop_segments_to_chunk_output(
     segments: Vec<TranscriptSegment>,
     chunk: &MultilingualChunk,
     first_index: u32,
@@ -238,67 +238,95 @@ pub fn transcribe(
     };
     emit_progress(&app, &job_id, "loading-model", 15.0)?;
 
-    let prefer_gpu = should_use_gpu(&model_path, &options);
-    let result = if is_chunked_multilingual_language(&options.language) {
-        match transcribe_multilingual_samples(
+    let result = if model_path.file_name().and_then(|name| name.to_str())
+        == Some(models::GIGAAM_MODEL_FILE)
+    {
+        let started = Instant::now();
+        emit_progress(&app, &job_id, "transcribing", 20.0)?;
+        let result = crate::gigaam::transcribe(
             &app,
             &job_id,
             &model_path,
-            &prepared_audio.samples,
+            &prepared_audio.wav_path,
             &speaker_turns,
-            &options,
-            Arc::clone(&cancel_flag),
-            prefer_gpu,
-            &mut benchmark_phases,
-        ) {
-            Ok(result) => Ok(result),
-            Err(error) if prefer_gpu && should_retry_gpu_on_cpu(&error, &options) => {
-                emit_progress(&app, &job_id, "retrying-cpu", 18.0)?;
-                transcribe_multilingual_samples(
-                    &app,
-                    &job_id,
-                    &model_path,
-                    &prepared_audio.samples,
-                    &speaker_turns,
-                    &options,
-                    Arc::clone(&cancel_flag),
-                    false,
-                    &mut benchmark_phases,
-                )
-            }
-            Err(error) => Err(error),
-        }
-    } else if prefer_gpu {
-        match transcribe_samples(
-            &app,
-            &job_id,
-            &model_path,
-            &prepared_audio.samples,
-            &speaker_turns,
-            &options,
-            Arc::clone(&cancel_flag),
-            true,
-            &mut benchmark_phases,
-        ) {
-            Ok(result) => Ok(result),
-            Err(error) if should_retry_gpu_on_cpu(&error, &options) => {
-                emit_progress(&app, &job_id, "retrying-cpu", 18.0)?;
-                transcribe_samples(
-                    &app,
-                    &job_id,
-                    &model_path,
-                    &prepared_audio.samples,
-                    &speaker_turns,
-                    &options,
-                    Arc::clone(&cancel_flag),
-                    false,
-                    &mut benchmark_phases,
-                )
-            }
-            Err(error) => Err(error),
-        }
+            &cancel_flag,
+        );
+        push_benchmark_phase(&mut benchmark_phases, "gigaam-cpu", started.elapsed());
+        result
     } else {
-        transcribe_samples(
+        let prefer_gpu = should_use_gpu(&model_path, &options);
+        let result = if is_chunked_multilingual_language(&options.language) {
+            match transcribe_multilingual_samples(
+                &app,
+                &job_id,
+                &model_path,
+                &prepared_audio.samples,
+                &speaker_turns,
+                &options,
+                Arc::clone(&cancel_flag),
+                prefer_gpu,
+                &mut benchmark_phases,
+            ) {
+                Ok(result) => Ok(result),
+                Err(error) if prefer_gpu && should_retry_gpu_on_cpu(&error, &options) => {
+                    emit_progress(&app, &job_id, "retrying-cpu", 18.0)?;
+                    transcribe_multilingual_samples(
+                        &app,
+                        &job_id,
+                        &model_path,
+                        &prepared_audio.samples,
+                        &speaker_turns,
+                        &options,
+                        Arc::clone(&cancel_flag),
+                        false,
+                        &mut benchmark_phases,
+                    )
+                }
+                Err(error) => Err(error),
+            }
+        } else if prefer_gpu {
+            match transcribe_samples(
+                &app,
+                &job_id,
+                &model_path,
+                &prepared_audio.samples,
+                &speaker_turns,
+                &options,
+                Arc::clone(&cancel_flag),
+                true,
+                &mut benchmark_phases,
+            ) {
+                Ok(result) => Ok(result),
+                Err(error) if should_retry_gpu_on_cpu(&error, &options) => {
+                    emit_progress(&app, &job_id, "retrying-cpu", 18.0)?;
+                    transcribe_samples(
+                        &app,
+                        &job_id,
+                        &model_path,
+                        &prepared_audio.samples,
+                        &speaker_turns,
+                        &options,
+                        Arc::clone(&cancel_flag),
+                        false,
+                        &mut benchmark_phases,
+                    )
+                }
+                Err(error) => Err(error),
+            }
+        } else {
+            transcribe_samples(
+                &app,
+                &job_id,
+                &model_path,
+                &prepared_audio.samples,
+                &speaker_turns,
+                &options,
+                Arc::clone(&cancel_flag),
+                false,
+                &mut benchmark_phases,
+            )
+        };
+        retry_auto_language_if_empty(
             &app,
             &job_id,
             &model_path,
@@ -306,21 +334,10 @@ pub fn transcribe(
             &speaker_turns,
             &options,
             Arc::clone(&cancel_flag),
-            false,
+            result,
             &mut benchmark_phases,
         )
     };
-    let result = retry_auto_language_if_empty(
-        &app,
-        &job_id,
-        &model_path,
-        &prepared_audio.samples,
-        &speaker_turns,
-        &options,
-        Arc::clone(&cancel_flag),
-        result,
-        &mut benchmark_phases,
-    );
 
     let mut result = result?;
     result.text = transcript_text(&result.segments);
@@ -418,7 +435,7 @@ fn transcribe_multilingual_samples(
 
     let chunk_size_seconds = calculate_adaptive_chunk_size(&options.language);
     let overlap_seconds = multilingual_overlap_seconds(&options.language);
-    let chunks = build_multilingual_chunk_plan(samples.len(), chunk_size_seconds, overlap_seconds);
+    let chunks = build_chunk_plan(samples.len(), chunk_size_seconds, overlap_seconds);
     let chunk_count = chunks.len().max(1);
 
     let estimated_segments = (samples.len() / (SAMPLE_RATE_HZ * 10)) * 3;
@@ -1031,7 +1048,7 @@ fn duration_ms(duration: Duration) -> u64 {
     duration.as_millis().min(u128::from(u64::MAX)) as u64
 }
 
-fn samples_duration_ms(sample_count: usize) -> u64 {
+pub(crate) fn samples_duration_ms(sample_count: usize) -> u64 {
     (sample_count as u64 * 1_000) / SAMPLE_RATE_HZ as u64
 }
 
@@ -1207,7 +1224,7 @@ mod tests {
     #[test]
     fn multilingual_chunk_plan_adds_overlap_without_moving_output_windows() {
         let samples = SAMPLE_RATE_HZ * 25;
-        let plan = build_multilingual_chunk_plan(samples, 10, 1);
+        let plan = build_chunk_plan(samples, 10, 1);
 
         assert_eq!(plan.len(), 3);
         assert_eq!(plan[0].decode_start, 0);
