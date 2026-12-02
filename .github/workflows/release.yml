@@ -56,6 +56,31 @@ jobs:
           APP_PATH="macos/.build/LocalScribe.app"
           codesign --verify --deep --strict --verbose=2 "$APP_PATH"
           codesign -dv --verbose=4 "$APP_PATH" 2>&1 | grep -q 'Signature=adhoc'
+          python3 - "$APP_PATH" <<'PY'
+          import os
+          import plistlib
+          import sys
+          from pathlib import Path
+
+          contents = Path(sys.argv[1]) / 'Contents'
+          widget = contents / 'PlugIns/LocalScribeWidget.appex/Contents'
+          widget_plist = widget / 'Info.plist'
+          if not widget_plist.is_file():
+              raise SystemExit(f'Missing WidgetKit extension metadata: {widget_plist}')
+          info = plistlib.loads(widget_plist.read_bytes())
+          executable = widget / 'MacOS/LocalScribeWidget'
+          if (
+              info.get('CFBundleExecutable') != executable.name
+              or not executable.is_file()
+              or not os.access(executable, os.X_OK)
+          ):
+              raise SystemExit(f'Invalid or missing WidgetKit executable: {executable}')
+          if info.get('NSExtension', {}).get('NSExtensionPointIdentifier') != 'com.apple.widgetkit-extension':
+              raise SystemExit('Invalid WidgetKit extension point in widget Info.plist')
+          app = plistlib.loads((contents / 'Info.plist').read_bytes())
+          if not any('localscribe' in entry.get('CFBundleURLSchemes', []) for entry in app.get('CFBundleURLTypes', [])):
+              raise SystemExit('Missing localscribe URL scheme in app Info.plist')
+          PY
           mkdir -p macos/.build/dmg
           ditto "$APP_PATH" macos/.build/dmg/LocalScribe.app
           ln -s /Applications macos/.build/dmg/Applications
