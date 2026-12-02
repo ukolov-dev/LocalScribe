@@ -51,9 +51,14 @@ jobs:
 
       - name: Compile desktop widget
         run: |
-          xcrun --sdk macosx swiftc -application-extension -parse-as-library \
-            -target "$(uname -m)-apple-macos15.0" macos/Widgets/LocalScribeWidget.swift \
-            -o "$RUNNER_TEMP/LocalScribeWidget"
+          widget="$RUNNER_TEMP/LocalScribeWidget"
+          xcrun --sdk macosx swiftc -application-extension -parse-as-library -O \
+            -target "$(uname -m)-apple-macos15.0" \
+            -Xlinker -e -Xlinker _NSExtensionMain -Xlinker -u -Xlinker _main \
+            macos/Widgets/LocalScribeWidget.swift -o "$widget"
+          xcrun nm -m "$widget" > "$widget.symbols"
+          grep -F 'external _NSExtensionMain (from Foundation)' "$widget.symbols"
+          grep -E '\(__TEXT,__text\) external _main$' "$widget.symbols"
           plutil -lint macos/Widgets/LocalScribeWidget.entitlements
 
   ffmpeg-sidecar:

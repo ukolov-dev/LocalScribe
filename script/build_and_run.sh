@@ -25,8 +25,10 @@ WIDGET_BUNDLE="$STAGED_APP/Contents/PlugIns/LocalScribeWidget.appex"
 WIDGET_OS_VERSION="15.0"
 mkdir -p "$STAGED_APP/Contents/MacOS" "$STAGED_APP/Contents/Resources/licenses"
 mkdir -p "$WIDGET_BUNDLE/Contents/MacOS"
+# Foundation starts the extension runtime before handing off to Swift's main.
 xcrun --sdk macosx swiftc -application-extension -parse-as-library -O \
     -target "${HOST_TRIPLE%%-*}-apple-macos$WIDGET_OS_VERSION" \
+    -Xlinker -e -Xlinker _NSExtensionMain -Xlinker -u -Xlinker _main \
     macos/Widgets/LocalScribeWidget.swift -o "$WIDGET_BUNDLE/Contents/MacOS/LocalScribeWidget"
 cp "$SWIFT_BINARY_DIR/LocalScribe" "$STAGED_APP/Contents/MacOS/LocalScribe"
 cp "src-tauri/target/$RUST_PROFILE/localscribe" "$STAGED_APP/Contents/MacOS/localscribe-engine"
