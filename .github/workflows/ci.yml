@@ -10,7 +10,7 @@ on:
 jobs:
   build-and-test:
     name: Build and test
-    runs-on: macos-latest
+    runs-on: macos-15
     timeout-minutes: 45
 
     steps:
@@ -40,6 +40,18 @@ jobs:
           TARGET_TRIPLE=$(rustc -vV | sed -n 's/^host: //p')
           install -m 755 /dev/null "src-tauri/binaries/ffmpeg-$TARGET_TRIPLE"
 
+      - name: Cache GigaAM runtime
+        uses: actions/cache@v4
+        with:
+          path: src-tauri/target/sherpa-gigaam/*/install
+          key: sherpa-gigaam-${{ runner.arch }}-${{ hashFiles('scripts/build-sherpa-gigaam.sh') }}
+
+      - name: Build GigaAM runtime
+        run: |
+          SHERPA_ONNX_LIB_DIR="$(bash scripts/build-sherpa-gigaam.sh)" cargo test --locked \
+            --manifest-path src-tauri/gigaam-worker/Cargo.toml --target-dir src-tauri/target/gigaam-worker
+          echo "LOCALSCRIBE_GIGAAM_V4=1" >> "$GITHUB_ENV"
+
       - name: Check Rust backend
         run: cargo check --manifest-path src-tauri/Cargo.toml
 
@@ -49,9 +61,21 @@ jobs:
       - name: Test native SwiftUI interface
         run: swift test --package-path macos
 
+      - name: Compile desktop widget
+        run: |
+          widget="$RUNNER_TEMP/LocalScribeWidget"
+          xcrun --sdk macosx swiftc -application-extension -parse-as-library -O \
+            -target "$(uname -m)-apple-macos15.0" \
+            -Xlinker -e -Xlinker _NSExtensionMain -Xlinker -u -Xlinker _main \
+            macos/Widgets/LocalScribeWidget.swift -o "$widget"
+          xcrun nm -m "$widget" > "$widget.symbols"
+          grep -F 'external _NSExtensionMain (from Foundation)' "$widget.symbols"
+          grep -E '\(__TEXT,__text\) external _main$' "$widget.symbols"
+          plutil -lint macos/Widgets/LocalScribeWidget.entitlements
+
   ffmpeg-sidecar:
     name: Verify LGPL FFmpeg sidecar
-    runs-on: macos-latest
+    runs-on: macos-15
     timeout-minutes: 30
 
     steps:

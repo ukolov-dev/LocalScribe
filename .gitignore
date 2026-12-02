@@ -1,6 +1,7 @@
 node_modules/
 dist/
 src-tauri/target/
+src-tauri/gigaam-worker/target/
 src-tauri/gen/
 src-tauri/binaries/ffmpeg-*
 *.log

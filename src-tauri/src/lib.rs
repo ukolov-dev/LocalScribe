@@ -3,17 +3,23 @@ mod diarization;
 mod downloader;
 mod errors;
 pub mod export;
+mod gigaam_protocol;
+mod gigaam_v4;
+mod inference_worker;
 mod integration;
 mod live_asr;
+mod live_decoder;
 mod meeting_api;
 mod models;
 mod native_worker;
 mod settings;
 mod speaker_models;
+mod speech_chunks;
 mod storage;
 mod transcription;
 mod tray;
 pub mod types;
+mod worker_parent;
 
 use crate::{
     errors::{AppError, AppResult},
@@ -206,6 +212,15 @@ fn fail_integration_request(app: AppHandle, job_id: String, message: String) -> 
 pub fn run() {
     if std::env::args().nth(1).as_deref() == Some("--diarize") {
         if let Err(error) = diarization::run_cli(&std::env::args().skip(2).collect::<Vec<_>>()) {
+            eprintln!("{error}");
+            std::process::exit(1);
+        }
+        return;
+    }
+    if std::env::args().nth(1).as_deref() == Some("--gigaam-v4") {
+        if let Err(error) =
+            gigaam_v4::run_cli("--gigaam-v4", &std::env::args().skip(2).collect::<Vec<_>>())
+        {
             eprintln!("{error}");
             std::process::exit(1);
         }

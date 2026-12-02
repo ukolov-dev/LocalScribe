@@ -23,6 +23,7 @@ private final class TrayPanel: NSPanel {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let store = TranscriptionStore()
     private let panel = TrayPanel(contentRect: NSRect(x: 0, y: 0, width: 460, height: 680), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+    private var miniPanel: NSPanel?
     private(set) var statusItem: NSStatusItem!
     private let recordingDot = NSView()
     private var recordingObservation: AnyCancellable?
@@ -35,13 +36,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         panel.isReleasedWhenClosed = false; panel.level = .floating
         panel.backgroundColor = .clear; panel.isOpaque = false; panel.hasShadow = true
         panel.title = "LocalScribe"
-        let content = ContentView(store: store, close: { [weak self] in self?.panel.orderOut(nil) })
+        let content = ContentView(store: store, close: { [weak self] in self?.panel.orderOut(nil) },
+                                  showMiniMode: { [weak self] in self?.showMiniMode() })
             .background(.regularMaterial).clipShape(RoundedRectangle(cornerRadius: 14))
         panel.contentView = NSHostingView(rootView: content)
         panel.setContentSize(NSSize(width: 460, height: 680))
         ensureStatusItem()
-        recordingObservation = store.$recordingStartedAt.sink { [weak self] in
-            self?.updateRecordingIndicator(isRecording: $0 != nil)
+        recordingObservation = store.$recordingStartedAt.combineLatest(store.$recordingPaused).sink { [weak self] startedAt, paused in
+            self?.updateRecordingIndicator(isRecording: startedAt != nil, isPaused: paused)
         }
         // Mouse-down in Finder starts a drag. Dismiss only when an outside click finishes.
         outsideMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseUp, .rightMouseUp]) { [weak self] _ in
@@ -65,7 +67,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 button.sendAction(on: [.leftMouseUp, .rightMouseUp])
                 recordingDot.translatesAutoresizingMaskIntoConstraints = false
                 recordingDot.wantsLayer = true
-                recordingDot.layer?.backgroundColor = NSColor.systemRed.cgColor
                 recordingDot.layer?.cornerRadius = 3.5
                 button.addSubview(recordingDot)
                 NSLayoutConstraint.activate([
@@ -74,14 +75,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     recordingDot.widthAnchor.constraint(equalToConstant: 7),
                     recordingDot.heightAnchor.constraint(equalTo: recordingDot.widthAnchor)
                 ])
-                updateRecordingIndicator(isRecording: store.recordingStartedAt != nil)
+                updateRecordingIndicator(isRecording: store.recordingStartedAt != nil, isPaused: store.recordingPaused)
             }
         }
         statusItem.isVisible = true
     }
-    func updateRecordingIndicator(isRecording: Bool) {
+    func updateRecordingIndicator(isRecording: Bool, isPaused: Bool = false) {
         recordingDot.isHidden = !isRecording
-        let label = isRecording ? "LocalScribe — идёт запись" : "LocalScribe"
+        recordingDot.layer?.backgroundColor = (isPaused ? NSColor.systemOrange : NSColor.systemRed).cgColor
+        let label = isRecording ? (isPaused ? "LocalScribe — запись на паузе" : "LocalScribe — идёт запись") : "LocalScribe"
         statusItem?.button?.setAccessibilityLabel(label)
         statusItem?.button?.toolTip = isRecording ? label : "LocalScribe — открыть расшифровку"
     }
@@ -126,6 +128,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         showPanel()
     }
     private func showPanel() {
+        miniPanel?.orderOut(nil)
         if let screen = activeScreen() {
             let icon = statusFrame(), area = screen.visibleFrame, size = panel.frame.size
             let x = min(max(icon.midX - size.width / 2, area.minX), max(area.minX, area.maxX - size.width))
@@ -135,7 +138,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.activate(ignoringOtherApps: true)
         panel.makeKeyAndOrderFront(nil)
     }
+    func showMiniMode() {
+        guard #available(macOS 15.0, *) else { return }
+        if miniPanel == nil {
+            let mini = TrayPanel(contentRect: NSRect(origin: .zero, size: MiniRecorderView.size),
+                                 styleMask: [.titled, .closable, .nonactivatingPanel], backing: .buffered, defer: false)
+            mini.title = "LocalScribe — мини-режим"
+            mini.isFloatingPanel = true
+            mini.level = .floating
+            mini.hidesOnDeactivate = false
+            mini.isReleasedWhenClosed = false
+            mini.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+            mini.contentView = NSHostingView(rootView: MiniRecorderView(store: store,
+                showMain: { [weak self] in self?.showPanel() },
+                close: { [weak self] in self?.miniPanel?.orderOut(nil) }))
+            mini.setContentSize(MiniRecorderView.size)
+            if let area = activeScreen()?.visibleFrame {
+                mini.setFrameOrigin(NSPoint(x: max(area.minX, area.maxX - mini.frame.width - 16),
+                                            y: max(area.minY, area.maxY - mini.frame.height - 16)))
+            }
+            miniPanel = mini
+        }
+        panel.orderOut(nil)
+        miniPanel?.makeKeyAndOrderFront(nil)
+    }
     @objc private func quit() { NSApp.terminate(nil) }
+    func application(_ application: NSApplication, open urls: [URL]) {
+        if urls.contains(where: { $0.absoluteString == "localscribe://mini" }) { showMiniMode() }
+    }
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         ensureStatusItem()
         showPanel()

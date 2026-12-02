@@ -11,7 +11,7 @@ permissions:
 jobs:
   release-macos-arm64:
     name: Build and publish unsigned macOS arm64
-    runs-on: macos-latest
+    runs-on: macos-15
     timeout-minutes: 90
 
     steps:
@@ -46,6 +46,12 @@ jobs:
           sh scripts/build-ffmpeg-lgpl.sh
           sh scripts/verify-ffmpeg-sidecar.sh
 
+      - name: Cache GigaAM runtime
+        uses: actions/cache@v4
+        with:
+          path: src-tauri/target/sherpa-gigaam/*/install
+          key: sherpa-gigaam-${{ runner.arch }}-${{ hashFiles('scripts/build-sherpa-gigaam.sh') }}
+
       - name: Build native SwiftUI app
         env:
           LOCALSCRIBE_RELEASE: "1"
@@ -56,6 +62,34 @@ jobs:
           APP_PATH="macos/.build/LocalScribe.app"
           codesign --verify --deep --strict --verbose=2 "$APP_PATH"
           codesign -dv --verbose=4 "$APP_PATH" 2>&1 | grep -q 'Signature=adhoc'
+          python3 - "$APP_PATH" <<'PY'
+          import os
+          import plistlib
+          import sys
+          from pathlib import Path
+
+          contents = Path(sys.argv[1]) / 'Contents'
+          gigaam = contents / 'MacOS/localscribe-gigaam'
+          if not gigaam.is_file() or not os.access(gigaam, os.X_OK):
+              raise SystemExit(f'Missing executable GigaAM engine: {gigaam}')
+          widget = contents / 'PlugIns/LocalScribeWidget.appex/Contents'
+          widget_plist = widget / 'Info.plist'
+          if not widget_plist.is_file():
+              raise SystemExit(f'Missing WidgetKit extension metadata: {widget_plist}')
+          info = plistlib.loads(widget_plist.read_bytes())
+          executable = widget / 'MacOS/LocalScribeWidget'
+          if (
+              info.get('CFBundleExecutable') != executable.name
+              or not executable.is_file()
+              or not os.access(executable, os.X_OK)
+          ):
+              raise SystemExit(f'Invalid or missing WidgetKit executable: {executable}')
+          if info.get('NSExtension', {}).get('NSExtensionPointIdentifier') != 'com.apple.widgetkit-extension':
+              raise SystemExit('Invalid WidgetKit extension point in widget Info.plist')
+          app = plistlib.loads((contents / 'Info.plist').read_bytes())
+          if not any('localscribe' in entry.get('CFBundleURLSchemes', []) for entry in app.get('CFBundleURLTypes', [])):
+              raise SystemExit('Missing localscribe URL scheme in app Info.plist')
+          PY
           mkdir -p macos/.build/dmg
           ditto "$APP_PATH" macos/.build/dmg/LocalScribe.app
           ln -s /Applications macos/.build/dmg/Applications
@@ -75,7 +109,9 @@ jobs:
 
           - SwiftUI-интерфейс открывается из строки меню. Перетаскивание записи автоматически запускает расшифровку.
           - Локальная нейросетевая диаризация всегда включена: число голосов определяется автоматически, ограничения в два человека нет.
-          - Сохраняются черновик, модели и настройки. Поддерживаются TXT/Markdown и импорт записей встреч.
+          - GigaAM v4 RNN-T доступна в каталоге моделей. Она распознаёт русский и английский в готовых записях и в режиме Live.
+          - На macOS 15 и новее доступны виджет рабочего стола, мини-окно и пауза записи с продолжением той же встречи.
+          - Записи можно открыть в Finder и расшифровать снова другой моделью. Сохраняются черновик и настройки, доступен экспорт в TXT и Markdown.
 
           Откройте DMG и перенесите LocalScribe в Applications. Модели речи и спикеров загружаются отдельно с проверкой SHA-256, обработка выполняется на Mac.
 

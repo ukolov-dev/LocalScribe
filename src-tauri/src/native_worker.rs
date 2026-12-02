@@ -33,7 +33,13 @@ async fn dispatch(app: AppHandle, request: &Request) -> AppResult<Value> {
     let a = &request.args;
     let result = match request.command.as_str() {
         "health" => json!({"status":"ok"}),
-        "prepare_live_model" => serde_json::to_value(crate::live_asr::prepare(&app).await?)?,
+        "prepare_live_model" => {
+            if a.get("modelId").and_then(Value::as_str) == Some(crate::gigaam_v4::ID) {
+                json!(crate::errors::display_path(&crate::gigaam_v4::prepare(&app).await?))
+            } else {
+                json!(crate::live_asr::prepare(&app).await?)
+            }
+        }
         "has_live_model_cache" => json!(crate::live_asr::has_cached_files(&app)?),
         "delete_live_model" => {
             crate::live_asr::delete_model(&app).await?;

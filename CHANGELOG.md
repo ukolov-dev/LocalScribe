@@ -2,6 +2,18 @@
 
 All notable changes to LocalScribe are documented here.
 
+## [0.3.5] - 2026-12-02
+
+### Added
+
+- GigaAM v4 RNN-T recognizes Russian and English locally in Live captions and saved recordings. Download it from the speech model catalog.
+- Desktop widget and floating mini window for recording controls on macOS 15+.
+- Pause and resume a meeting recording, reveal recordings in Finder, and retranscribe recordings with another installed model.
+
+### Changed
+
+- Recording controls are easier to distinguish, and Ctrl+A selects the entire transcript when the editor has focus.
+
 ## [0.3.4] - 2026-12-01
 
 ### Fixed
@@ -128,3 +140,4 @@ All notable changes to LocalScribe are documented here.
 [0.3.1]: https://github.com/ukolov-dev/LocalScribe/compare/v0.3.0...v0.3.1
 [0.3.3]: https://github.com/ukolov-dev/LocalScribe/compare/v0.3.2...v0.3.3
 [0.3.4]: https://github.com/ukolov-dev/LocalScribe/compare/v0.3.3...v0.3.4
+[0.3.5]: https://github.com/ukolov-dev/LocalScribe/compare/v0.3.4...v0.3.5
