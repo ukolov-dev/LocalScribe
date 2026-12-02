@@ -163,6 +163,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         miniPanel?.makeKeyAndOrderFront(nil)
     }
     @objc private func quit() { NSApp.terminate(nil) }
+    func application(_ application: NSApplication, open urls: [URL]) {
+        if urls.contains(where: { $0.absoluteString == "localscribe://mini" }) { showMiniMode() }
+    }
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         ensureStatusItem()
         showPanel()

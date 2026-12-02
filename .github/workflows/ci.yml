@@ -49,6 +49,13 @@ jobs:
       - name: Test native SwiftUI interface
         run: swift test --package-path macos
 
+      - name: Compile desktop widget
+        run: |
+          xcrun --sdk macosx swiftc -application-extension -parse-as-library \
+            -target "$(uname -m)-apple-macos15.0" macos/Widgets/LocalScribeWidget.swift \
+            -o "$RUNNER_TEMP/LocalScribeWidget"
+          plutil -lint macos/Widgets/LocalScribeWidget.entitlements
+
   ffmpeg-sidecar:
     name: Verify LGPL FFmpeg sidecar
     runs-on: macos-latest

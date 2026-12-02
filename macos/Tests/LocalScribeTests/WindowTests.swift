@@ -3,7 +3,7 @@ import XCTest
 @testable import LocalScribe
 
 final class WindowTests: XCTestCase {
-    @MainActor func testMiniModeFloatsAndReturnsToTheExistingPanel() async throws {
+    @MainActor func testDesktopWidgetOpensFloatingMiniModeAndReturnsToTheExistingPanel() async throws {
         guard #available(macOS 15.0, *) else { throw XCTSkip("Meeting recording requires macOS 15") }
         let app = NSApplication.shared
         let existingWindows = Set(app.windows.map(ObjectIdentifier.init))
@@ -16,8 +16,13 @@ final class WindowTests: XCTestCase {
             panel.close()
         }
 
-        _ = delegate.applicationShouldHandleReopen(app, hasVisibleWindows: false)
-        delegate.showMiniMode()
+        let valid = try XCTUnwrap(URL(string: "localscribe://mini"))
+        let invalid = try XCTUnwrap(URL(string: "localscribe://mini?start=true"))
+        delegate.application(app, open: [invalid])
+        XCTAssertFalse(app.windows.contains {
+            $0.isVisible && !existingWindows.contains(ObjectIdentifier($0))
+        })
+        delegate.application(app, open: [valid])
         let mini = try XCTUnwrap(app.windows.first {
             $0 is NSPanel && $0 !== panel && !existingWindows.contains(ObjectIdentifier($0))
         } as? NSPanel)

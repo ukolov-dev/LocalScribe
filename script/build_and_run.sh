@@ -21,7 +21,13 @@ APP_BUNDLE="$ROOT_DIR/macos/.build/LocalScribe.app"
 STAGING_ROOT="$(mktemp -d "$ROOT_DIR/macos/.build/staging.XXXXXX")"
 trap 'rm -rf "$STAGING_ROOT"' EXIT
 STAGED_APP="$STAGING_ROOT/LocalScribe.app"
+WIDGET_BUNDLE="$STAGED_APP/Contents/PlugIns/LocalScribeWidget.appex"
+WIDGET_OS_VERSION="15.0"
 mkdir -p "$STAGED_APP/Contents/MacOS" "$STAGED_APP/Contents/Resources/licenses"
+mkdir -p "$WIDGET_BUNDLE/Contents/MacOS"
+xcrun --sdk macosx swiftc -application-extension -parse-as-library -O \
+    -target "${HOST_TRIPLE%%-*}-apple-macos$WIDGET_OS_VERSION" \
+    macos/Widgets/LocalScribeWidget.swift -o "$WIDGET_BUNDLE/Contents/MacOS/LocalScribeWidget"
 cp "$SWIFT_BINARY_DIR/LocalScribe" "$STAGED_APP/Contents/MacOS/LocalScribe"
 cp "src-tauri/target/$RUST_PROFILE/localscribe" "$STAGED_APP/Contents/MacOS/localscribe-engine"
 cp "$FFMPEG_BINARY" "$STAGED_APP/Contents/MacOS/ffmpeg"
@@ -36,15 +42,30 @@ for SIZE in 16 32 128 256 512; do
     sips -z "$DOUBLE_SIZE" "$DOUBLE_SIZE" src-tauri/icons/icon.png --out "$ICONSET/icon_${SIZE}x${SIZE}@2x.png" >/dev/null
 done
 iconutil -c icns "$ICONSET" -o "$STAGED_APP/Contents/Resources/LocalScribe.icns"
-python3 - "$STAGED_APP" <<'PY'
+python3 - "$STAGED_APP" "$WIDGET_BUNDLE" "$WIDGET_OS_VERSION" <<'PY'
 import json,plistlib,sys
 from pathlib import Path
 app=Path(sys.argv[1]);version=json.loads(Path('package.json').read_text())['version']
 info={'CFBundleExecutable':'LocalScribe','CFBundleIdentifier':'com.localscribe.menubar','CFBundleName':'LocalScribe','CFBundleDisplayName':'LocalScribe','CFBundlePackageType':'APPL','CFBundleShortVersionString':version,'CFBundleVersion':version,'LSMinimumSystemVersion':'13.0','LSUIElement':True,'NSPrincipalClass':'NSApplication','CFBundleIconFile':'LocalScribe.icns','NSHighResolutionCapable':True}
 info['NSMicrophoneUsageDescription'] = 'LocalScribe записывает ваш голос для локальной расшифровки встреч.'
+info['CFBundleURLTypes'] = [{'CFBundleURLName': info['CFBundleIdentifier'], 'CFBundleTypeRole': 'Viewer', 'CFBundleURLSchemes': ['localscribe']}]
 with (app/'Contents/Info.plist').open('wb') as file:plistlib.dump(info,file)
+widget = {
+    'CFBundleExecutable': 'LocalScribeWidget',
+    'CFBundleIdentifier': info['CFBundleIdentifier'] + '.widget',
+    'CFBundleName': 'LocalScribeWidget',
+    'CFBundleDisplayName': info['CFBundleDisplayName'],
+    'CFBundlePackageType': 'XPC!',
+    'CFBundleShortVersionString': version,
+    'CFBundleVersion': version,
+    'CFBundleSupportedPlatforms': ['MacOSX'],
+    'LSMinimumSystemVersion': sys.argv[3],
+    'NSExtension': {'NSExtensionPointIdentifier': 'com.apple.widgetkit-extension'},
+}
+with (Path(sys.argv[2])/'Contents/Info.plist').open('wb') as file:plistlib.dump(widget,file)
 PY
 for EXECUTABLE in ffmpeg localscribe-engine LocalScribe; do codesign --force --sign - "$STAGED_APP/Contents/MacOS/$EXECUTABLE"; done
+codesign --force --sign - --entitlements macos/Widgets/LocalScribeWidget.entitlements "$WIDGET_BUNDLE"
 codesign --force --sign - "$STAGED_APP"
 codesign --verify --deep --strict "$STAGED_APP"
 if [ "$MODE" != "--build-only" ]; then
