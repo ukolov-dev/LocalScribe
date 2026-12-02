@@ -7,6 +7,11 @@ import UniformTypeIdentifiers
 final class TranscriptionStore: ObservableObject {
     @Published var models: [SpeechModel] = []
     @Published var speakerModels: [SpeakerModel] = []
+    @Published var liveUsesGigaAM = UserDefaults.standard.bool(forKey: "liveUsesGigaAM") {
+        didSet { UserDefaults.standard.set(liveUsesGigaAM, forKey: "liveUsesGigaAM") }
+    }
+    var gigaamV4Available: Bool { models.contains { $0.id == SpeechModel.gigaamV4ID } }
+    private var preparingLiveModelID: String?
     @Published var modelID = UserDefaults.standard.string(forKey: "speechModel") ?? "" { didSet { UserDefaults.standard.set(modelID, forKey: "speechModel"); resumePending() } }
     @Published var language = UserDefaults.standard.string(forKey: "language") ?? "multi" { didSet { UserDefaults.standard.set(language, forKey: "language") } }
     @Published var preset = UserDefaults.standard.string(forKey: "preset") ?? "balanced" { didSet { UserDefaults.standard.set(preset, forKey: "preset") } }
@@ -126,8 +131,16 @@ final class TranscriptionStore: ObservableObject {
         Task { [self] in
             do {
                 if live {
-                    let directory: String = try await engine.call("prepare_live_model")
-                    liveModelCached = true
+                    let usingGigaAM = liveUsesGigaAM && gigaamV4Available
+                    let modelID = usingGigaAM ? SpeechModel.gigaamV4ID : "live-zipformer"
+                    preparingLiveModelID = modelID
+                    defer { preparingLiveModelID = nil }
+                    let directory: String = try await engine.call("prepare_live_model", ["modelId": modelID])
+                    if usingGigaAM {
+                        try await refreshModels()
+                    } else {
+                        liveModelCached = true
+                    }
                     let id = UUID()
                     liveSessionID = id
                     liveCaptions = LiveCaptions()
@@ -398,7 +411,7 @@ final class TranscriptionStore: ObservableObject {
         }
     }
     private func event(_ name: String, _ payload: [String: Any]) {
-        if name == "model-download-progress", payload["modelId"] as? String == "live-zipformer" {
+        if name == "model-download-progress", let id = preparingLiveModelID, payload["modelId"] as? String == id {
             let percent = Int(payload["progress"] as? Double ?? 0)
             status = "Загрузка модели Live… \(percent)%"
             return

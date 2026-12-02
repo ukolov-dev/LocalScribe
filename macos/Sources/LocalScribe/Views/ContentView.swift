@@ -116,31 +116,39 @@ struct ContentView: View {
                             }.disabled(store.busy)
                             Button("Модели…") { store.showModels = true }.disabled(store.busy)
                         }
-                        Picker("Вычисления", selection: $store.engineMode) {
-                            Text("Автоматически").tag("auto")
-                            Text("GPU / Metal").tag("metal")
-                            Text("CPU").tag("cpu")
+                        if #available(macOS 15.0, *), store.gigaamV4Available {
+                            Picker("Модель Live", selection: $store.liveUsesGigaAM) {
+                                Text("Zipformer").tag(false)
+                                Text("GigaAM v4 RNN-T").tag(true)
+                            }
                         }
-                        Picker("Язык записи", selection: $store.language) {
-                            Text("Русский + English").tag("multi")
-                            Text("Определять автоматически").tag("auto")
-                            Text("Русский").tag("ru")
-                            Text("English").tag("en")
-                            Text("Многоязычный — быстро").tag("multi-fast")
-                            Text("Deutsch").tag("de")
-                            Text("Français").tag("fr")
-                            Text("Español").tag("es")
-                            Text("Italiano").tag("it")
-                            Text("Português").tag("pt")
-                            Text("中文").tag("zh")
-                            Text("日本語").tag("ja")
-                        }
-                        Picker("Распознавание", selection: $store.preset) {
-                            Text("Сбалансированное").tag("balanced")
-                            Text("Точное").tag("accurate")
-                        }
+                        Group {
+                            Picker("Вычисления", selection: $store.engineMode) {
+                                Text("Автоматически").tag("auto")
+                                Text("GPU / Metal").tag("metal")
+                                Text("CPU").tag("cpu")
+                            }
+                            Picker("Язык записи", selection: $store.language) {
+                                Text("Русский + English").tag("multi")
+                                Text("Определять автоматически").tag("auto")
+                                Text("Русский").tag("ru")
+                                Text("English").tag("en")
+                                Text("Многоязычный — быстро").tag("multi-fast")
+                                Text("Deutsch").tag("de")
+                                Text("Français").tag("fr")
+                                Text("Español").tag("es")
+                                Text("Italiano").tag("it")
+                                Text("Português").tag("pt")
+                                Text("中文").tag("zh")
+                                Text("日本語").tag("ja")
+                            }
+                            Picker("Распознавание", selection: $store.preset) {
+                                Text("Сбалансированное").tag("balanced")
+                                Text("Точное").tag("accurate")
+                            }
+                            TextField("Контекст и термины (необязательно)", text: $store.prompt)
+                        }.disabled(store.modelID == SpeechModel.gigaamV4ID)
                         Toggle("Таймкоды", isOn: $store.timestamps)
-                        TextField("Контекст и термины (необязательно)", text: $store.prompt)
                         Text("Нейросеть определяет число голосов автоматически. При шуме и одновременной речи возможны ошибки.").font(.caption).foregroundStyle(.secondary)
                     }.disabled(store.busy)
                     .padding([.horizontal, .bottom], 12)

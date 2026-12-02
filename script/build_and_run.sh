@@ -14,7 +14,11 @@ if [ "${LOCALSCRIBE_RELEASE:-0}" = "1" ]; then
     RUST_PROFILE="release"; CARGO_PROFILE="release"; SWIFT_PROFILE="release"
 fi
 # The native worker has no web frontend; release builds must not depend on dist/.
-TAURI_CONFIG='{"build":{"frontendDist":[]}}' cargo build --manifest-path src-tauri/Cargo.toml --profile "$CARGO_PROFILE"
+# Keep the experimental adapter out of the Zipformer and diarization process.
+SHERPA_ONNX_LIB_DIR="$(bash scripts/build-sherpa-gigaam.sh)" cargo build --locked \
+    --manifest-path src-tauri/gigaam-worker/Cargo.toml --target-dir src-tauri/target/gigaam-worker \
+    --profile "$CARGO_PROFILE"
+LOCALSCRIBE_GIGAAM_V4=1 TAURI_CONFIG='{"build":{"frontendDist":[]}}' cargo build --manifest-path src-tauri/Cargo.toml --profile "$CARGO_PROFILE"
 swift build --package-path macos -c "$SWIFT_PROFILE"
 SWIFT_BINARY_DIR="$(swift build --package-path macos -c "$SWIFT_PROFILE" --show-bin-path)"
 APP_BUNDLE="$ROOT_DIR/macos/.build/LocalScribe.app"
@@ -24,6 +28,7 @@ STAGED_APP="$STAGING_ROOT/LocalScribe.app"
 mkdir -p "$STAGED_APP/Contents/MacOS" "$STAGED_APP/Contents/Resources/licenses"
 cp "$SWIFT_BINARY_DIR/LocalScribe" "$STAGED_APP/Contents/MacOS/LocalScribe"
 cp "src-tauri/target/$RUST_PROFILE/localscribe" "$STAGED_APP/Contents/MacOS/localscribe-engine"
+cp "src-tauri/target/gigaam-worker/$RUST_PROFILE/localscribe-gigaam" "$STAGED_APP/Contents/MacOS/localscribe-gigaam"
 cp "$FFMPEG_BINARY" "$STAGED_APP/Contents/MacOS/ffmpeg"
 cp src-tauri/binaries/ffmpeg.LICENSE src-tauri/binaries/ffmpeg.README src-tauri/binaries/ffmpeg.BUILD.txt "$STAGED_APP/Contents/Resources/licenses/"
 cp src-tauri/licenses/* "$STAGED_APP/Contents/Resources/licenses/"
@@ -44,7 +49,7 @@ info={'CFBundleExecutable':'LocalScribe','CFBundleIdentifier':'com.localscribe.m
 info['NSMicrophoneUsageDescription'] = 'LocalScribe записывает ваш голос для локальной расшифровки встреч.'
 with (app/'Contents/Info.plist').open('wb') as file:plistlib.dump(info,file)
 PY
-for EXECUTABLE in ffmpeg localscribe-engine LocalScribe; do codesign --force --sign - "$STAGED_APP/Contents/MacOS/$EXECUTABLE"; done
+for EXECUTABLE in ffmpeg localscribe-engine localscribe-gigaam LocalScribe; do codesign --force --sign - "$STAGED_APP/Contents/MacOS/$EXECUTABLE"; done
 codesign --force --sign - "$STAGED_APP"
 codesign --verify --deep --strict "$STAGED_APP"
 if [ "$MODE" != "--build-only" ]; then
@@ -63,7 +68,7 @@ if [ "$MODE" != "--build-only" ]; then
 import os,signal,subprocess,sys,time
 from pathlib import Path
 bundles=[Path(sys.argv[1]),Path('/Applications/LocalScribe.app'),Path(sys.argv[2])/'src-tauri/target/debug/bundle/macos/LocalScribe.app']
-paths={str(app/'Contents/MacOS'/name) for app in bundles for name in ['LocalScribe','localscribe','localscribe-engine']}
+paths={str(app/'Contents/MacOS'/name) for app in bundles for name in ['LocalScribe','localscribe','localscribe-engine','localscribe-gigaam']}
 for line in subprocess.check_output(['ps','-axo','pid=,comm='],text=True).splitlines():
     fields=line.strip().split(None,1)
     if len(fields)!=2 or fields[1] not in paths:continue

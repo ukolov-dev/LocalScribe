@@ -174,6 +174,9 @@ pub fn list_models(app: &AppHandle) -> AppResult<Vec<ModelInfo>> {
         .map(|spec| model_info_for_spec(app, spec))
         .collect::<AppResult<Vec<_>>>()?;
 
+    if crate::gigaam_v4::AVAILABLE {
+        models.push(crate::gigaam_v4::info(app)?);
+    }
     let stored_settings = settings::load(app)?;
     models.push(custom_model_info(
         stored_settings.custom_model_path.as_deref(),
@@ -255,15 +258,18 @@ pub fn delete_model(app: &AppHandle, model_id: &str) -> AppResult<Vec<ModelInfo>
         return list_models(app);
     }
 
-    let spec = spec_by_id(model_id)?;
-    let path = path_for_spec(app, spec)?;
-    let part_path = part_path_for_spec(app, spec)?;
-
-    if path.exists() {
-        fs::remove_file(path)?;
-    }
-    if part_path.exists() {
-        fs::remove_file(part_path)?;
+    if model_id == crate::gigaam_v4::ID && crate::gigaam_v4::AVAILABLE {
+        crate::gigaam_v4::delete(app)?;
+    } else {
+        let spec = spec_by_id(model_id)?;
+        let path = path_for_spec(app, spec)?;
+        let part_path = part_path_for_spec(app, spec)?;
+        if path.exists() {
+            fs::remove_file(path)?;
+        }
+        if part_path.exists() {
+            fs::remove_file(part_path)?;
+        }
     }
 
     if stored_settings.default_model_id.as_deref() == Some(model_id) {
@@ -305,10 +311,17 @@ pub fn resolve_model_path(app: &AppHandle, options: &TranscribeOptions) -> AppRe
             valid_model_file(&path, spec.size_bytes).then_some(path)
         })
         .next()
-        .ok_or(AppError::NoModel)
+        .map_or_else(|| resolve_model_id(app, crate::gigaam_v4::ID), Ok)
 }
 
 pub fn resolve_model_id(app: &AppHandle, model_id: &str) -> AppResult<PathBuf> {
+    if model_id == crate::gigaam_v4::ID {
+        return if crate::gigaam_v4::AVAILABLE && crate::gigaam_v4::info(app)?.installed {
+            crate::gigaam_v4::directory(app)
+        } else {
+            Err(AppError::NoModel)
+        };
+    }
     if model_id == CUSTOM_MODEL_ID {
         let stored_settings = settings::load(app)?;
         let path = stored_settings
