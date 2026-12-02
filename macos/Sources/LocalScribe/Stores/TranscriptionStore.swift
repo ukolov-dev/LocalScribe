@@ -1,5 +1,4 @@
 import AppKit
-import CoreMedia
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -24,9 +23,16 @@ final class TranscriptionStore: ObservableObject {
     @Published var showModels = false
     @Published var isPresentingDialog = false
     @Published private(set) var recordingStartedAt: Date?
+    @Published private(set) var recordingPaused = false
+    @Published private(set) var latestRecording: MeetingRecording?
     var canRecord: Bool { ready && !busy && pendingURL == nil }
+    var canPauseRecording: Bool { recordingStartedAt != nil && meetingRecorder != nil && !changingMeetingPause }
+    var canRetranscribeMeeting: Bool { canRecord && latestRecording != nil && models.contains(where: \.installed) }
     var canCancelTranscription: Bool { currentJob != nil }
     private var meetingRecorder: AnyObject?
+    @Published private var changingMeetingPause = false
+    private var pausedAt: Date?
+    private var pausedDuration: TimeInterval = 0
     private var meetingTrackIndex: Int?
     private var meetingTrackCount = 0
     private var meetingCancelled = false
@@ -37,6 +43,7 @@ final class TranscriptionStore: ObservableObject {
     private var pendingURL: URL?
     private var checkingImport = false
     private var pendingMeetingStart: Bool?
+    private var pendingMeetingRetry: (directory: URL, model: SpeechModel)?
     private var liveSpeech: LiveSpeech?
     private var liveSessionID: UUID?
     @Published private(set) var liveCaptions: LiveCaptions?
@@ -48,6 +55,10 @@ final class TranscriptionStore: ObservableObject {
     func start() {
         if let data = try? Data(contentsOf: TranscriptDraft.url), let draft = try? JSONDecoder().decode(TranscriptDraft.self, from: data) {
             text = draft.text; fileName = draft.fileName; transcript = draft.transcript
+        }
+        Task { [weak self] in
+            let archived = await MeetingRecording.latest()
+            if self?.latestRecording == nil { self?.latestRecording = archived }
         }
         engine.onEvent = { [weak self] name, payload in self?.event(name, payload) }
         engine.onExit = { [weak self] message in self?.ready = false; self?.error = message }
@@ -138,7 +149,7 @@ final class TranscriptionStore: ObservableObject {
                         guard let self, self.liveSessionID == id else { return }
                         self.liveSessionID = nil
                         if self.recordingStartedAt != nil {
-                            self.status = "Идёт запись встречи"
+                            if !self.recordingPaused { self.status = "Идёт запись встречи" }
                             self.error = "Live-субтитры остановились. Запись аудио продолжается."
                         } else {
                             self.error = "Не удалось запустить Live-субтитры."
@@ -171,6 +182,33 @@ final class TranscriptionStore: ObservableObject {
         }
     }
 
+    func recordingElapsed(at date: Date) -> TimeInterval {
+        guard let start = recordingStartedAt else { return 0 }
+        return max(0, (pausedAt ?? date).timeIntervalSince(start) - pausedDuration)
+    }
+
+    @available(macOS 15.0, *)
+    func toggleMeetingPause() {
+        guard canPauseRecording, let recorder = meetingRecorder as? MeetingRecorder else { return }
+        let pause = !recordingPaused
+        changingMeetingPause = true
+        Task {
+            await recorder.setPaused(pause)
+            defer { changingMeetingPause = false }
+            guard meetingRecorder === recorder else { return }
+            let now = Date()
+            if pause {
+                pausedAt = now
+                status = "Запись на паузе"
+            } else {
+                if let pausedAt { pausedDuration += now.timeIntervalSince(pausedAt) }
+                pausedAt = nil
+                status = liveSessionID != nil ? "Live · русский и английский" : "Идёт запись встречи"
+            }
+            recordingPaused = pause
+        }
+    }
+
     @available(macOS 15.0, *)
     func stopMeeting() {
         guard recordingStartedAt != nil, let recorder = meetingRecorder as? MeetingRecorder else { return }
@@ -183,70 +221,141 @@ final class TranscriptionStore: ObservableObject {
                     liveResult = (self.publishLiveTranscript(captions), self.liveSessionID == nil)
                 }
                 self.recordingStartedAt = nil
+                self.recordingPaused = false
+                self.pausedAt = nil
+                self.pausedDuration = 0
                 self.stopLiveSpeech()
             }
-            defer {
-                meetingTrackIndex = nil
-                currentJob = nil
-                busy = false
-                resumePending()
+            defer { finishMeetingWork() }
+
+            let recording = MeetingRecording(directory: recorder.directory, captured: tracks)
+            let captureIssue = captureError.map { "Запись прервана: \($0.localizedDescription)" }
+            var archiveIssue: String?
+            if !recording.tracks.isEmpty {
+                latestRecording = recording
+                do { try recording.save() }
+                catch { archiveIssue = "Не удалось сохранить смещение дорожек: \(error.localizedDescription)" }
+            } else if captureError == nil {
+                try? FileManager.default.removeItem(at: recording.directory)
             }
             if let liveResult {
-                finishLiveMeeting(directory: recorder.directory, tracks: tracks, captureError: captureError,
+                finishLiveMeeting(recording, captureIssue: captureIssue, archiveIssue: archiveIssue,
                                   hasText: liveResult.hasText, interrupted: liveResult.interrupted)
                 return
             }
+            guard !recording.tracks.isEmpty else {
+                status = "Расшифровка остановлена"
+                error = captureIssue.map { $0 + "\nАудио: \(recording.directory.path)" } ?? "Аудио не получено."
+                return
+            }
+            guard let selectedModel else {
+                status = "Расшифровка остановлена"
+                error = "Выберите модель для расшифровки.\nАудио: \(recording.directory.path)"
+                return
+            }
+            await transcribeMeeting(recording, model: selectedModel, issue: captureIssue ?? archiveIssue)
+        }
+    }
+
+    private func finishMeetingWork() {
+        meetingTrackIndex = nil
+        currentJob = nil
+        busy = false
+        resumePending()
+    }
+
+    func showRecordingsInFinder() {
+        let directory = MeetingRecording.root
+        do {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
+                                                    attributes: [.posixPermissions: 0o700])
+            if !NSWorkspace.shared.open(directory) { error = "Не удалось открыть папку аудиозаписей." }
+        } catch { self.error = error.localizedDescription }
+    }
+
+    func retranscribeMeeting(model: SpeechModel) {
+        guard let latestRecording else { return }
+        retranscribeMeeting(at: latestRecording.directory, model: model)
+    }
+
+    func chooseMeetingToRetranscribe(model: SpeechModel) {
+        guard canRetranscribeMeeting else { return }
+        isPresentingDialog = true; defer { isPresentingDialog = false }
+        let panel = NSOpenPanel()
+        let root = MeetingRecording.root
+        panel.directoryURL = root
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.prompt = "Расшифровать"
+        panel.message = "Выберите папку встречи в каталоге аудиозаписей LocalScribe."
+        guard panel.runModal() == .OK, let directory = panel.url?.standardizedFileURL else { return }
+        guard directory.deletingLastPathComponent().resolvingSymlinksInPath().path == root.resolvingSymlinksInPath().path else {
+            error = "Выберите папку встречи внутри каталога аудиозаписей LocalScribe."
+            return
+        }
+        retranscribeMeeting(at: directory, model: model)
+    }
+
+    private func retranscribeMeeting(at directory: URL, model: SpeechModel) {
+        guard canRecord, models.contains(where: { $0.id == model.id && $0.installed }) else { return }
+        guard !checkingImport else {
+            pendingMeetingRetry = (directory, model)
+            return
+        }
+        busy = true
+        error = nil
+        status = "Подготовка записи…"
+        progress = 0
+        Task {
+            defer { finishMeetingWork() }
             do {
-                guard let origin = tracks.map(\.start).min() else {
-                    if captureError == nil { try? FileManager.default.removeItem(at: recorder.directory) }
-                    throw captureError ?? NativeError("Аудио не получено.")
-                }
-                guard let selectedModel else { throw NativeError("Выберите модель для расшифровки.") }
-                status = "Расшифровка…"
-                progress = 0
-                meetingCancelled = false
-                meetingTrackCount = tracks.count
-                var segments: [Segment] = []
-                for (index, track) in tracks.enumerated() {
-                    meetingTrackIndex = index
-                    let job = UUID().uuidString
-                    currentJob = job
-                    let options = makeOptions(job: job, url: track.url, model: selectedModel, imported: nil)
-                    let command = track.microphone ? "transcribe_meeting_microphone" : "transcribe_file"
-                    let trackSegments = try await Transcript.meetingTrack {
-                        try await engine.call(command, ["options": options.json])
-                    }
-                    if meetingCancelled { throw NativeError("Расшифровка отменена.") }
-                    let offset = UInt64(CMTimeConvertScale(track.start - origin, timescale: 1000, method: .default).value)
-                    segments += trackSegments.map { $0.meetingSegment(offset: offset, microphone: track.microphone) }
-                }
-                let result = Transcript.meeting(segments)
-                let audioLocation = "\nАудио: \(recorder.directory.path)"
-                if result.segments.isEmpty {
-                    status = "Речь не распознана"
-                } else {
-                    fileName = "Встреча.m4a"
-                    transcript = result
-                    text = result.text
-                    status = "Готово"
-                }
-                progress = 100
-                let saved = !result.segments.isEmpty && saveDraft()
-                if let captureError {
-                    self.error = "Запись прервана: \(captureError.localizedDescription)" + audioLocation
-                } else if tracks.count < 2 {
-                    let source = tracks.contains(where: \.microphone) ? "Звук Mac" : "Микрофон"
-                    self.error = "Нет аудиоданных из источника «\(source)»." + audioLocation
-                } else if saved {
-                    try? FileManager.default.removeItem(at: recorder.directory)
-                } else {
-                    self.error = (self.error ?? "Речь не распознана ни на одной дорожке.") + audioLocation
-                }
+                let recording = try await MeetingRecording.load(directory)
+                await transcribeMeeting(recording, model: model)
             } catch {
                 status = "Расшифровка остановлена"
-                let location = tracks.isEmpty && captureError == nil ? "" : "\nАудио: \(recorder.directory.path)"
-                self.error = error.localizedDescription + location
+                self.error = error.localizedDescription
+                if latestRecording?.directory.path == directory.path { latestRecording = await MeetingRecording.latest() }
             }
+        }
+    }
+
+    private func transcribeMeeting(_ recording: MeetingRecording, model: SpeechModel, issue: String? = nil) async {
+        status = "Расшифровка…"
+        progress = 0
+        meetingCancelled = false
+        meetingTrackCount = recording.tracks.count
+        let audioLocation = "\nАудио: \(recording.directory.path)"
+        do {
+            var segments: [Segment] = []
+            for (index, track) in recording.tracks.enumerated() {
+                meetingTrackIndex = index
+                let job = UUID().uuidString
+                currentJob = job
+                let options = makeOptions(job: job, url: track.url(in: recording.directory), model: model, imported: nil)
+                let command = track.microphone ? "transcribe_meeting_microphone" : "transcribe_file"
+                let trackSegments = try await Transcript.meetingTrack {
+                    try await engine.call(command, ["options": options.json])
+                }
+                if meetingCancelled { throw NativeError("Расшифровка отменена.") }
+                segments += trackSegments.map { $0.meetingSegment(offset: track.offsetMs, microphone: track.microphone) }
+            }
+            let result = Transcript.meeting(segments)
+            progress = 100
+            if result.segments.isEmpty {
+                status = "Речь не распознана"
+                error = (issue ?? "Речь не распознана ни на одной дорожке.") + audioLocation
+                return
+            }
+            fileName = "Встреча.m4a"
+            transcript = result
+            text = result.text
+            status = "Готово"
+            saveDraft()
+            if let message = error ?? issue ?? missingTrack(in: recording) { error = message + audioLocation }
+        } catch {
+            status = "Расшифровка остановлена"
+            self.error = error.localizedDescription + audioLocation
         }
     }
 
@@ -259,28 +368,27 @@ final class TranscriptionStore: ObservableObject {
         return true
     }
 
-    @available(macOS 15.0, *)
-    private func finishLiveMeeting(directory: URL, tracks: [MeetingRecorder.Track], captureError: Error?,
+    private func finishLiveMeeting(_ recording: MeetingRecording, captureIssue: String?, archiveIssue: String?,
                                    hasText: Bool, interrupted: Bool) {
         status = hasText ? "Готово" : "Речь не распознана"
         progress = 100
-        let saved = hasText && saveDraft()
-        let audioLocation = "\nАудио: \(directory.path)"
-        if let captureError {
-            error = "Запись прервана: \(captureError.localizedDescription)" + audioLocation
-        } else if tracks.isEmpty {
-            try? FileManager.default.removeItem(at: directory)
+        if hasText { saveDraft() }
+        let audioLocation = "\nАудио: \(recording.directory.path)"
+        if let captureIssue {
+            error = captureIssue + audioLocation
+        } else if recording.tracks.isEmpty {
             error = "Аудио не получено."
         } else if interrupted {
             error = (hasText ? "Сохранён неполный транскрипт Live." : "Live-субтитры остановились.") + audioLocation
-        } else if tracks.count < 2 {
-            let source = tracks.contains(where: \.microphone) ? "Звук Mac" : "Микрофон"
-            error = "Нет аудиоданных из источника «\(source)»." + audioLocation
-        } else if saved {
-            try? FileManager.default.removeItem(at: directory)
-        } else {
-            error = (error ?? "Live не распознал речь.") + audioLocation
+        } else if let message = error ?? archiveIssue ?? missingTrack(in: recording) ?? (hasText ? nil : "Live не распознал речь.") {
+            error = message + audioLocation
         }
+    }
+
+    private func missingTrack(in recording: MeetingRecording) -> String? {
+        guard recording.tracks.count == 1, let track = recording.tracks.first else { return nil }
+        let source = track.microphone ? "Звук Mac" : "Микрофон"
+        return "Нет аудиоданных из источника «\(source)»."
     }
 
     private func stopLiveSpeech() {
@@ -325,7 +433,7 @@ final class TranscriptionStore: ObservableObject {
         Task { try? await engine.callVoid("cancel_transcription", ["jobId": job]) }
     }
     private func checkImports() async {
-        guard ready, !busy, pendingURL == nil, !checkingImport, selectedModel != nil else { return }
+        guard ready, !busy, pendingURL == nil, !checkingImport, !isPresentingDialog, selectedModel != nil else { return }
         checkingImport = true
         defer {
             checkingImport = false
@@ -333,6 +441,10 @@ final class TranscriptionStore: ObservableObject {
             if #available(macOS 15.0, *), let live = pendingMeetingStart {
                 pendingMeetingStart = nil
                 startMeeting(live: live)
+            }
+            if let retry = pendingMeetingRetry {
+                pendingMeetingRetry = nil
+                retranscribeMeeting(at: retry.directory, model: retry.model)
             }
         }
         do {

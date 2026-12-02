@@ -2,11 +2,41 @@ import AVFoundation
 import ScreenCaptureKit
 
 @available(macOS 15.0, *)
-final class MeetingRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
+// The capture queue owns the sample state until stop drains it and finalizes the files.
+final class MeetingRecorder: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sendable {
     struct Track {
         let microphone: Bool
         let url: URL
         let start: CMTime
+    }
+
+    struct PauseTimeline {
+        private var pausedAt: CMTime?
+        private var resumedAt: CMTime?
+        private var removedDuration = CMTime.zero
+
+        mutating func setPaused(_ paused: Bool, at timestamp: CMTime) {
+            if paused {
+                if pausedAt == nil { pausedAt = timestamp }
+            } else if let pausedAt {
+                removedDuration = removedDuration + (timestamp - pausedAt)
+                resumedAt = timestamp
+                self.pausedAt = nil
+            }
+        }
+
+        func recordedSample(_ sample: CMSampleBuffer) throws -> CMSampleBuffer? {
+            guard pausedAt == nil else { return nil }
+            // shortcut: skip the packet across the resume boundary, trim PCM if sub-packet precision is needed.
+            if let resumedAt, sample.presentationTimeStamp < resumedAt { return nil }
+            guard removedDuration > .zero else { return sample }
+            let timing = try sample.sampleTimingInfos().map { entry in
+                CMSampleTimingInfo(duration: entry.duration,
+                                   presentationTimeStamp: entry.presentationTimeStamp - removedDuration,
+                                   decodeTimeStamp: entry.decodeTimeStamp - removedDuration)
+            }
+            return try CMSampleBuffer(copying: sample, withNewTiming: timing)
+        }
     }
 
     private final class AudioFile {
@@ -54,22 +84,22 @@ final class MeetingRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
     private let queue = DispatchQueue(label: "com.localscribe.meeting-audio")
     private let system: AudioFile
     private let microphone: AudioFile
-    private var stream: SCStream?
+    @MainActor private var stream: SCStream?
     private var captureError: Error?
     private var acceptingSamples = true
+    private var pauseTimeline = PauseTimeline()
     private let liveSpeech: LiveSpeech?
     private let interrupted: @Sendable () -> Void
 
     init(liveSpeech: LiveSpeech? = nil, interrupted: @escaping @Sendable () -> Void) throws {
         self.liveSpeech = liveSpeech
         self.interrupted = interrupted
-        directory = TranscriptDraft.url.deletingLastPathComponent()
-            .appendingPathComponent("Meetings/\(UUID().uuidString)", isDirectory: true)
+        directory = MeetingRecording.root.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
                                                 attributes: [.posixPermissions: 0o700])
         do {
-            system = try AudioFile(url: directory.appendingPathComponent("system.m4a"))
-            microphone = try AudioFile(url: directory.appendingPathComponent("microphone.m4a"))
+            system = try AudioFile(url: directory.appendingPathComponent(MeetingRecording.Track.fileName(microphone: false)))
+            microphone = try AudioFile(url: directory.appendingPathComponent(MeetingRecording.Track.fileName(microphone: true)))
         } catch {
             try? FileManager.default.removeItem(at: directory)
             throw error
@@ -97,6 +127,17 @@ final class MeetingRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
         self.stream = stream
     }
 
+    @MainActor func setPaused(_ paused: Bool) async {
+        guard let stream else { return }
+        let clock = stream.synchronizationClock ?? .hostTimeClock
+        await withCheckedContinuation { continuation in
+            queue.async {
+                self.pauseTimeline.setPaused(paused, at: clock.time)
+                continuation.resume()
+            }
+        }
+    }
+
     @MainActor func stop(captureStopped: () -> Void) async -> (tracks: [Track], error: Error?) {
         var failure: Error?
         do { try await stream?.stopCapture() } catch { failure = error }
@@ -119,13 +160,14 @@ final class MeetingRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
         guard acceptingSamples, captureError == nil, sampleBuffer.isValid,
               sampleBuffer.presentationTimeStamp.isNumeric, sampleBuffer.numSamples > 0 else { return }
         do {
+            guard let sample = try pauseTimeline.recordedSample(sampleBuffer) else { return }
             switch type {
             case .audio:
-                try system.append(sampleBuffer)
-                liveSpeech?.feed(sampleBuffer, microphone: false)
+                try system.append(sample)
+                liveSpeech?.feed(sample, microphone: false)
             case .microphone:
-                try microphone.append(sampleBuffer)
-                liveSpeech?.feed(sampleBuffer, microphone: true)
+                try microphone.append(sample)
+                liveSpeech?.feed(sample, microphone: true)
             default: break
             }
         } catch { fail(error) }

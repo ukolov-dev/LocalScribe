@@ -20,7 +20,7 @@ The macOS interface is SwiftUI hosted in an AppKit menu-bar panel. It launches w
 - **Offline transcription:** audio and video are processed on-device instead of being uploaded to a cloud transcription service.
 - **Local Whisper models:** download supported GGML models or select a custom Whisper `.bin` file.
 - **macOS tray panel:** drop a recording or choose a file to start immediately. Settings remain collapsed until needed. LocalScribe runs in the macOS menu bar without a Dock icon, with its interface hidden until the tray icon is clicked. Click the menu-bar icon to show or hide the panel, anchored below the icon and kept within the screen. Reopen the running app from Finder to show the panel even if the menu-bar icon is not visible; the current transcription keeps running. Closing the window keeps transcription running in the tray; use Quit LocalScribe in the tray menu to exit.
-- **Meeting recording (macOS 15+):** select **Записать встречу** in the menu-bar panel and allow access to the microphone and system audio. A red dot stays visible on the menu-bar icon while recording. After **Остановить запись**, LocalScribe merges the two transcripts by timestamp, labels the microphone **Я**, and identifies speakers in the Mac audio. Headphones help keep remote voices out of the microphone.
+- **Meeting recording (macOS 15+):** select **Записать встречу** in the menu-bar panel and allow access to the microphone and system audio. Pause and resume from the main panel or **Мини-режим**, a floating window with recording controls. The menu-bar dot is red while recording and orange during a pause. After **Остановить запись**, LocalScribe merges the two transcripts by timestamp, labels the microphone **Я**, and identifies speakers in the Mac audio. Headphones help keep remote voices out of the microphone.
 - **Live captions (macOS 15+):** choose **Live** beside the meeting recorder to see Russian and English captions during capture. The first run downloads the local Zipformer model (~323 MiB). You can remove it from the speech model manager. The live panel labels the microphone **Я** and system audio **Звук Mac**. After recording stops, the same Live transcript is available for editing, copying, and export. Use regular meeting recording for speaker separation in the system audio.
 - **Common media formats:** open standalone AAC/ADTS, WAV, MP3, M4A, MP4, MOV, WebM, and MKV files. Only the audio track is transcribed; video is ignored.
 - **Useful output:** edit the transcript, keep timestamps, automatically identify speakers, and export to `TXT` or Markdown.
@@ -38,7 +38,9 @@ Speaker diarization uses local Pyannote segmentation and 3D-Speaker ERes2Net emb
 
 Look for the compact waveform icon in the menu bar; its tooltip identifies LocalScribe. Reopening the app from Finder also restores the icon and opens the panel.
 
-After manual edits, TXT and Markdown export the edited text without the original segment timestamps. The editor is read-only while transcription runs.
+Focus the transcript editor and press **Ctrl+A** or **⌘A** to select all text. After manual edits, TXT and Markdown export the edited text without the original segment timestamps. The editor is read-only while transcription runs.
+
+**Аудиозаписи** opens `~/Library/Application Support/com.localscribe.desktop/Meetings/` in Finder. LocalScribe keeps the original `system.m4a` and `microphone.m4a` here after transcription. Use **Расшифровать заново** to choose an installed Whisper model for the latest or an earlier meeting. You can delete recordings you no longer need in Finder.
 
 ## eXpress Meeting Integration
 
