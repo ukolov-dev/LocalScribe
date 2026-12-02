@@ -40,6 +40,18 @@ jobs:
           TARGET_TRIPLE=$(rustc -vV | sed -n 's/^host: //p')
           install -m 755 /dev/null "src-tauri/binaries/ffmpeg-$TARGET_TRIPLE"
 
+      - name: Cache GigaAM runtime
+        uses: actions/cache@v4
+        with:
+          path: src-tauri/target/sherpa-gigaam/*/install
+          key: sherpa-gigaam-${{ runner.arch }}-${{ hashFiles('scripts/build-sherpa-gigaam.sh') }}
+
+      - name: Build GigaAM runtime
+        run: |
+          SHERPA_ONNX_LIB_DIR="$(bash scripts/build-sherpa-gigaam.sh)" cargo test --locked \
+            --manifest-path src-tauri/gigaam-worker/Cargo.toml --target-dir src-tauri/target/gigaam-worker
+          echo "LOCALSCRIBE_GIGAAM_V4=1" >> "$GITHUB_ENV"
+
       - name: Check Rust backend
         run: cargo check --manifest-path src-tauri/Cargo.toml
 

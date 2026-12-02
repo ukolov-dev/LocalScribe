@@ -2,6 +2,7 @@ use crate::{
     audio,
     errors::{display_path, AppError, AppResult},
     models,
+    speech_chunks::{build_multilingual_chunk_plan, MultilingualChunk, SAMPLE_RATE_HZ},
     types::{
         BenchmarkPhase, TranscribeOptions, TranscriptSegment, TranscriptionBenchmark,
         TranscriptionProgress, TranscriptionResult, TranscriptionSegmentEvent,
@@ -24,7 +25,6 @@ use whisper_rs::{
 
 const MULTILINGUAL_PROMPT: &str =
     "Русская речь -> русский текст. English speech -> English text. Не переводить. Do not translate.";
-const SAMPLE_RATE_HZ: usize = 16_000;
 const MULTILINGUAL_QUALITY_CHUNK_SECONDS: usize = 10;
 const MULTILINGUAL_QUALITY_OVERLAP_SECONDS: usize = 1;
 const MAX_CONSECUTIVE_REPEATED_SEGMENTS: usize = 2;
@@ -41,14 +41,6 @@ struct RunConfig {
     progress_span: f32,
     emit_start_ms: Option<u64>,
     emit_end_ms: Option<u64>,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct MultilingualChunk {
-    decode_start: usize,
-    decode_end: usize,
-    output_start: usize,
-    output_end: usize,
 }
 
 struct ChunkTranscriptionParams<'a> {
@@ -117,39 +109,7 @@ fn multilingual_overlap_seconds(language: &str) -> usize {
     }
 }
 
-fn build_multilingual_chunk_plan(
-    total_samples: usize,
-    chunk_seconds: usize,
-    overlap_seconds: usize,
-) -> Vec<MultilingualChunk> {
-    if total_samples == 0 {
-        return Vec::new();
-    }
-
-    let chunk_size = SAMPLE_RATE_HZ * chunk_seconds.max(1);
-    let overlap_size = (SAMPLE_RATE_HZ * overlap_seconds).min(chunk_size / 2);
-    let chunk_count = ((total_samples + chunk_size - 1) / chunk_size).max(1);
-    let mut chunks = Vec::with_capacity(chunk_count);
-
-    for chunk_index in 0..chunk_count {
-        let output_start = chunk_index * chunk_size;
-        let output_end = ((chunk_index + 1) * chunk_size).min(total_samples);
-        if output_start >= output_end {
-            continue;
-        }
-
-        chunks.push(MultilingualChunk {
-            decode_start: output_start.saturating_sub(overlap_size),
-            decode_end: output_end.saturating_add(overlap_size).min(total_samples),
-            output_start,
-            output_end,
-        });
-    }
-
-    chunks
-}
-
-fn crop_segments_to_chunk_output(
+pub(crate) fn crop_segments_to_chunk_output(
     segments: Vec<TranscriptSegment>,
     chunk: &MultilingualChunk,
     first_index: u32,
@@ -238,6 +198,36 @@ pub fn transcribe(
     };
     emit_progress(&app, &job_id, "loading-model", 15.0)?;
 
+    if model_path.is_dir() {
+        check_cancelled(&cancel_flag)?;
+        emit_progress(&app, &job_id, "transcribing", 20.0)?;
+        let started = Instant::now();
+        let segments = crate::gigaam_v4::transcribe(
+            &model_path,
+            &prepared_audio.wav_path,
+            prepared_audio.samples.len(),
+            &cancel_flag,
+        )?;
+        if segments.is_empty() {
+            return Err(AppError::EmptyTranscript);
+        }
+        let mut result = TranscriptionResult {
+            job_id: job_id.clone(),
+            text: String::new(),
+            segments,
+            benchmark: None,
+        };
+        crate::diarization::assign_speakers(&mut result, &speaker_turns);
+        push_benchmark_phase(&mut benchmark_phases, "gigaam-v4-cpu", started.elapsed());
+        return finish_transcription(
+            &app,
+            result,
+            total_start,
+            prepared_audio.samples.len(),
+            benchmark_phases,
+        );
+    }
+
     let prefer_gpu = should_use_gpu(&model_path, &options);
     let result = if is_chunked_multilingual_language(&options.language) {
         match transcribe_multilingual_samples(
@@ -322,12 +312,27 @@ pub fn transcribe(
         &mut benchmark_phases,
     );
 
-    let mut result = result?;
+    finish_transcription(
+        &app,
+        result?,
+        total_start,
+        prepared_audio.samples.len(),
+        benchmark_phases,
+    )
+}
+
+fn finish_transcription(
+    app: &AppHandle,
+    mut result: TranscriptionResult,
+    total_start: Instant,
+    sample_count: usize,
+    benchmark_phases: Vec<BenchmarkPhase>,
+) -> AppResult<TranscriptionResult> {
     result.text = transcript_text(&result.segments);
 
     result.benchmark = Some(TranscriptionBenchmark {
         total_ms: duration_ms(total_start.elapsed()),
-        audio_duration_ms: samples_duration_ms(prepared_audio.samples.len()),
+        audio_duration_ms: samples_duration_ms(sample_count),
         phases: benchmark_phases,
     });
 
@@ -1031,7 +1036,7 @@ fn duration_ms(duration: Duration) -> u64 {
     duration.as_millis().min(u128::from(u64::MAX)) as u64
 }
 
-fn samples_duration_ms(sample_count: usize) -> u64 {
+pub(crate) fn samples_duration_ms(sample_count: usize) -> u64 {
     (sample_count as u64 * 1_000) / SAMPLE_RATE_HZ as u64
 }
 

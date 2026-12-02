@@ -12,6 +12,18 @@ use tauri::{AppHandle, Emitter};
 use tokio::{fs::File, io::AsyncWriteExt};
 
 pub async fn download_model(app: AppHandle, model_id: String) -> AppResult<ModelInfo> {
+    if model_id == crate::gigaam_v4::ID {
+        crate::gigaam_v4::prepare(&app).await?;
+        models::set_default_model_if_empty(&app, &model_id)?;
+        let model = crate::gigaam_v4::info(&app)?;
+        app.emit(
+            "model-download-completed",
+            ModelDownloadCompleted {
+                model: model.clone(),
+            },
+        )?;
+        return Ok(model);
+    }
     let spec = models::spec_by_id(&model_id)?;
     let final_path = models::path_for_spec(&app, spec)?;
     let part_path = models::part_path_for_spec(&app, spec)?;

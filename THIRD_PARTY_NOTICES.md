@@ -31,6 +31,8 @@ Relevant upstream references:
 
 The [PengChengStarling](https://huggingface.co/stdo/PengChengStarling) streaming model is published under Apache 2.0. LocalScribe downloads a [pinned sherpa-onnx export](https://huggingface.co/csukuangfj/sherpa-onnx-streaming-zipformer-ar_en_id_ja_ru_th_vi_zh-2025-02-10/tree/c6726c1147387ad2a11148b33973135d92a55e6c) with SHA-256 verification.
 
+[GigaAM v4](https://huggingface.co/ai-sage/GigaAM-v4) is distributed under MIT. LocalScribe downloads the [pinned ONNX conversion by ai-babai](https://huggingface.co/ai-babai/gigaam-v4-onnx/tree/00936113c4ccdb679da0212ebdef8e52b73aac48/rnnt-streaming-640ms) with SHA-256 verification. The native build compiles a [pinned Sherpa ONNX revision](https://github.com/ai-babai/sherpa-onnx/tree/411c7c3ed6232348add92537fdfd61f7f5b6588d) that supports the model.
+
 ## Speaker Models
 
 LocalScribe can manage optional speaker model files. These files are not committed to this repository and have separate upstream licenses and distribution terms.

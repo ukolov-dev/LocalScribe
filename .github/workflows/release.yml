@@ -46,6 +46,12 @@ jobs:
           sh scripts/build-ffmpeg-lgpl.sh
           sh scripts/verify-ffmpeg-sidecar.sh
 
+      - name: Cache GigaAM runtime
+        uses: actions/cache@v4
+        with:
+          path: src-tauri/target/sherpa-gigaam/*/install
+          key: sherpa-gigaam-${{ runner.arch }}-${{ hashFiles('scripts/build-sherpa-gigaam.sh') }}
+
       - name: Build native SwiftUI app
         env:
           LOCALSCRIBE_RELEASE: "1"
