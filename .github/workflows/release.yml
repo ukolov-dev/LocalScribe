@@ -69,6 +69,9 @@ jobs:
           from pathlib import Path
 
           contents = Path(sys.argv[1]) / 'Contents'
+          gigaam = contents / 'MacOS/localscribe-gigaam'
+          if not gigaam.is_file() or not os.access(gigaam, os.X_OK):
+              raise SystemExit(f'Missing executable GigaAM engine: {gigaam}')
           widget = contents / 'PlugIns/LocalScribeWidget.appex/Contents'
           widget_plist = widget / 'Info.plist'
           if not widget_plist.is_file():
@@ -106,7 +109,9 @@ jobs:
 
           - SwiftUI-интерфейс открывается из строки меню. Перетаскивание записи автоматически запускает расшифровку.
           - Локальная нейросетевая диаризация всегда включена: число голосов определяется автоматически, ограничения в два человека нет.
-          - Сохраняются черновик, модели и настройки. Поддерживаются TXT/Markdown и импорт записей встреч.
+          - GigaAM v4 RNN-T доступна в каталоге моделей. Она распознаёт русский и английский в готовых записях и в режиме Live.
+          - На macOS 15 и новее доступны виджет рабочего стола, мини-окно и пауза записи с продолжением той же встречи.
+          - Записи можно открыть в Finder и расшифровать снова другой моделью. Сохраняются черновик и настройки, доступен экспорт в TXT и Markdown.
 
           Откройте DMG и перенесите LocalScribe в Applications. Модели речи и спикеров загружаются отдельно с проверкой SHA-256, обработка выполняется на Mac.
 
