@@ -90,6 +90,8 @@ jobs:
           if not any('localscribe' in entry.get('CFBundleURLSchemes', []) for entry in app.get('CFBundleURLTypes', [])):
               raise SystemExit('Missing localscribe URL scheme in app Info.plist')
           PY
+          python3 scripts/verify-widget-entrypoint.py \
+            "$APP_PATH/Contents/PlugIns/LocalScribeWidget.appex/Contents/MacOS/LocalScribeWidget"
           mkdir -p macos/.build/dmg
           ditto "$APP_PATH" macos/.build/dmg/LocalScribe.app
           ln -s /Applications macos/.build/dmg/Applications
